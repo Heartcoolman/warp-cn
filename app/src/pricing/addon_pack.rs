@@ -4,6 +4,15 @@ use warp_graphql::billing::AddonCreditsOption;
 
 use crate::settings::UsageDisplayUnit;
 
+<<<<<<< ours
+=======
+const ADDON_CREDITS_DESCRIPTION_LEAD: &str = "Add-on credits are purchased in prepaid packages that roll over each billing cycle and expire after one year.";
+const ADDON_CREDITS_VOLUME_DISCOUNT_NOTE: &str =
+    "The more you purchase, the better the per-credit rate.";
+const ADDON_CREDITS_DESCRIPTION_TAIL: &str =
+    "Once your included credits are used, add-on credits will be consumed.";
+
+>>>>>>> theirs
 /// What an add-on pack buys, in the unit it is shown in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackAmount {
