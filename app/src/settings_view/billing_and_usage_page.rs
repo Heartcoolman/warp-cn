@@ -36,6 +36,7 @@ use super::admin_actions::AdminActions;
 use super::billing_and_usage::chatgpt_usage_card::{
     chatgpt_manage_usage_button, render_chatgpt_usage_card,
 };
+use super::billing_and_usage::included_usage_pool::render_included_usage_card;
 use super::billing_and_usage::overage_limit_modal::{SpendingLimitModal, SpendingLimitModalEvent};
 use super::billing_and_usage::usage_history_entry::UsageHistoryEntry;
 use super::billing_and_usage::usage_history_model::UsageHistoryModel;
@@ -73,6 +74,7 @@ use crate::workspaces::workspace::{
 use crate::{WorkspaceAction, send_telemetry_from_ctx};
 
 const HEADER_FONT_SIZE: f32 = 16.;
+<<<<<<< ours
 
 fn overage_usage_link_text() -> String {
     warp_i18n::t!("settings-billing-overage-usage-link")
@@ -220,6 +222,45 @@ fn account_limit_description(unit: UsageDisplayUnit, duration: &str) -> String {
         }
     }
 }
+=======
+const OVERAGE_USAGE_LINK_TEXT: &str = "View details on overage usage";
+const OVERAGE_TOGGLE_ADMIN_HEADER: &str = "Enable premium model usage overages";
+const OVERAGE_TOGGLE_USER_HEADER_ENABLED: &str = "Premium model usage overages are enabled";
+const OVERAGE_TOGGLE_USER_HEADER_DISABLED: &str = "Premium model usage overages are not enabled";
+const OVERAGE_TOGGLE_DESCRIPTION: &str = "Continue using premium models beyond your plan's limits. Usage is charged in $20 increments up to your spending limit, with any remaining balance charged on your scheduled billing date.";
+const OVERAGE_TOGGLE_USER_DESCRIPTION: &str =
+    "Ask a team admin to enable overages for more AI usage.";
+
+const SORT_MENU_ITEM_DISPLAY_NAME_A_Z_LABEL: &str = "A to Z";
+const SORT_MENU_ITEM_DISPLAY_NAME_Z_A_LABEL: &str = "Z to A";
+const SORT_MENU_ITEM_REQUEST_USAGE_ASCENDING_LABEL: &str = "Usage ascending";
+const SORT_MENU_ITEM_REQUEST_USAGE_DESCENDING_LABEL: &str = "Usage descending";
+
+const AUTO_RELOAD_EXCEED_LIMIT_WARNING_STRING: &str = "Auto reload is disabled, as the next reload would exceed your monthly spend limit. Increase your limit to use auto reload.";
+const AUTO_RELOAD_DELINQUENT_WARNING_STRING: &str =
+    "Restricted due to billing issue. Update your payment method to purchase add-on credits.";
+const AUTO_RELOAD_USAGE_DELINQUENT_WARNING_STRING: &str =
+    "Restricted due to billing issue. Update your payment method to purchase usage.";
+const RESTRICTED_BILLING_USAGE_WARNING_STRING: &str = "Auto reload is disabled due to recent failed reload. Please update your payment method and try again.";
+
+const OVERVIEW_TAB_TEXT: &str = "Overview";
+const USAGE_HISTORY_TAB_TEXT: &str = "Usage History";
+
+const ENTERPRISE_USAGE_CALLOUT_HEADER: &str = "Usage reporting is currently limited";
+const ENTERPRISE_USAGE_CALLOUT_BODY_ADMIN_PREFIX: &str = "Enterprise credit usage isn't fully available in this view yet. For the most accurate spend tracking, ";
+const ENTERPRISE_USAGE_CALLOUT_BODY_ADMIN_LINK: &str = "visit the admin panel";
+const ENTERPRISE_USAGE_CALLOUT_BODY_ADMIN_SUFFIX: &str = ".";
+const ENTERPRISE_USAGE_CALLOUT_BODY_NON_ADMIN: &str = "Enterprise credit usage isn't fully available in this view yet. Contact a team admin for detailed usage reporting.";
+
+const ADDITIONAL_ADDON_CREDITS_DESCRIPTION_FOR_TEAM: &str =
+    "Purchased add-on credits are shared across your team.";
+const ADDON_USAGE_DESCRIPTION: &str = "Usage rolls over each billing cycle and expires after one year. Once your included usage is depleted, any additional purchased usage will be consumed.";
+const ADDITIONAL_ADDON_USAGE_DESCRIPTION_FOR_TEAM: &str =
+    "Purchased usage is shared across your team.";
+
+// Cloud agent trial widget constants.
+const AMBIENT_AGENT_TRIAL_TITLE: &str = "Cloud agent trial";
+>>>>>>> theirs
 /// The threshold below which we only show the "Buy more" button (not "New agent").
 use crate::ai::request_usage_model::AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD;
 
@@ -3157,6 +3198,46 @@ impl BillingAndUsagePageView {
             team.is_some_and(|team| team.has_admin_permissions(&current_user_email));
         let unit = usage_display_unit(app);
 
+        if let Some(pool) = AIRequestUsageModel::as_ref(app).workspace_included_usage(app) {
+            let balance_header = Flex::row()
+                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_child(
+                    Text::new_inline("Balance", appearance.ui_font_family(), HEADER_FONT_SIZE)
+                        .with_style(Properties::default().weight(Weight::Bold))
+                        .with_color(appearance.theme().active_ui_text_color().into())
+                        .finish(),
+                )
+                .with_child(
+                    icon_button(
+                        appearance,
+                        Icon::Refresh,
+                        false,
+                        self.refresh_icon_mouse_state.clone(),
+                    )
+                    .build()
+                    .on_click(|ctx, _, _| {
+                        ctx.dispatch_typed_action(BillingAndUsagePageAction::RefreshWorkspaceData);
+                    })
+                    .finish(),
+                )
+                .finish();
+            usage.add_child(
+                Container::new(
+                    Flex::column()
+                        .with_child(
+                            Container::new(balance_header)
+                                .with_margin_bottom(12.)
+                                .finish(),
+                        )
+                        .with_child(render_included_usage_card(pool, unit, appearance))
+                        .finish(),
+                )
+                .with_margin_bottom(24.)
+                .finish(),
+            );
+        }
+
         let mut usage_header_right_side = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
@@ -3297,6 +3378,21 @@ impl BillingAndUsagePageView {
                     app,
                 ));
             }
+        }
+
+        if workspace.is_some_and(|workspace| workspace.billing_metadata.is_on_scale_plan()) {
+            if workspace_is_delinquent_due_to_payment_issue {
+                usage.add_child(
+                    Text::new(
+                        "Restricted due to billing issue. Contact your team admin to resolve it.",
+                        appearance.ui_font_family(),
+                        12.,
+                    )
+                    .with_color(appearance.theme().ui_error_color())
+                    .finish(),
+                );
+            }
+            return usage.finish();
         }
 
         let usage_header = Container::new(
