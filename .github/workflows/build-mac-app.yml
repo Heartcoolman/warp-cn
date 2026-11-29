@@ -43,12 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         arch: [aarch64, x86_64]
-    # 用 GitHub 免费 macos-14（M1 4-core）。自托管 LaunchAgent 跑 create-dmg 时
+    # 用 GitHub 免费 macos-15（M1 4-core）。自托管 LaunchAgent 跑 create-dmg 时
     # AppleScript 控 Finder 必超时（无 Aqua GUI session），DMG 美化无法完成；
     # 美化要的话只能走 hosted runner 或 ./run.sh 前台模式（不稳）。
     # 见 commit 历史里 4e32f9 / 59ff1f 的 self-hosted 切换尝试。
-    runs-on: macos-14
-    # release-lto on free macos-14 (4-core M1) needs 200+ min cold; debug profile ~25-35 min.
+    runs-on: macos-15
+    # release-lto on free macos-15 (4-core M1) needs 200+ min cold; debug profile ~25-35 min.
     # 240 min covers a cold release build with margin.
     timeout-minutes: 240
 
@@ -153,7 +153,7 @@ jobs:
       # 解决：把当前用户的 keychain search list 临时切到一个空 keychain，
       # 让 script/macos/bundle 里的 `security find-identity` 返回 0 个 identity，
       # selfsign 分支自动 fall through 到 ad-hoc 签名（SIGNING_CERT="-"）。
-      # 免费 macos-14 runner 不需要这步因为本来就没装 cert。
+      # 免费 macos-15 runner 不需要这步因为本来就没装 cert。
       - name: Force ad-hoc signing on self-hosted runner
         if: ${{ runner.environment != 'github-hosted' }}
         run: |
