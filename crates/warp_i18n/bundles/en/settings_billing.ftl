@@ -38,8 +38,8 @@ settings-billing-enterprise-callout-admin-link = visit the admin panel
 settings-billing-enterprise-callout-non-admin = Enterprise credit usage isn't fully available in this view yet. Contact a team admin for detailed usage reporting.
 
 # Add-on credits
-settings-billing-addon-description = Add-on credits are purchased in prepaid packages that roll over each billing cycle and expire after one year. The more you purchase, the better the per-credit rate. Once your base plan credits are used, add-on credits will be consumed.
-settings-billing-addon-description-no-volume-discount = Add-on credits are purchased in prepaid packages that roll over each billing cycle and expire after one year. Once your base plan credits are used, add-on credits will be consumed.
+settings-billing-addon-description = Add-on credits are purchased in prepaid packages that roll over each billing cycle and expire after one year. The more you purchase, the better the per-credit rate. Once your included credits are used, add-on credits will be consumed.
+settings-billing-addon-description-no-volume-discount = Add-on credits are purchased in prepaid packages that roll over each billing cycle and expire after one year. Once your included credits are used, add-on credits will be consumed.
 settings-billing-addon-team-description = Purchased add-on credits are shared across your team.
 settings-billing-addon-header = Add-on credits
 
@@ -91,7 +91,7 @@ settings-billing-upgrade-build-plan = Upgrade to the Build plan
 settings-billing-build-plan-suffix = " to purchase add-on credits."
 settings-billing-contact-ae = Contact your Account Executive for more add-on credits.
 settings-billing-contact-admin = Contact a team admin to purchase add-on credits.
-settings-billing-addon-usage-description = Usage rolls over each billing cycle and expires after one year. Once your base plan usage is depleted, any additional purchased usage will be consumed.
+settings-billing-addon-usage-description = Usage rolls over each billing cycle and expires after one year. Once your included usage is depleted, any additional purchased usage will be consumed.
 settings-billing-addon-team-usage-description = Purchased usage is shared across your team.
 settings-billing-addon-usage-header = Add-on usage
 settings-billing-toast-purchase-usage-success = Successfully purchased usage
@@ -143,3 +143,5 @@ settings-billing-enterprise-suffix = " for custom limits and dedicated support."
 settings-billing-contact-support-suffix = " for more AI usage."
 settings-billing-build-byok-credits-suffix = " for more credits and access to more models."
 settings-billing-usage-history-empty-hint = Kick off an agent task to view usage history here.
+settings-billing-balance-header = Balance
+settings-billing-scale-delinquent-warning = Restricted due to billing issue. Contact your team admin to resolve it.
