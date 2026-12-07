@@ -2,6 +2,11 @@ use instant::Instant;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warp_i18n::t;
 use warpui::elements::{
     Border, CacheOption, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Element,
@@ -17,14 +22,10 @@ use warpui::{
 
 use super::feature_section::FeatureSection;
 use super::{SectionAction, SectionView};
-use crate::appearance::Appearance;
 use crate::changelog_model::{
     ChangelogHeader, ChangelogModel, ChangelogState, Event as ChangelogEvent,
 };
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
-use crate::themes::theme::Fill;
-use crate::ui_components::icons;
 
 #[derive(Default)]
 struct ChangelogMouseStateHandles {

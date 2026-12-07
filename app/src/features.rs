@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use warp_core::channel::ChannelState;
-pub use warp_core::features::*;
+use warp_features::*;
 
 /// Mark all features which should be enabled on the current channel as enabled.
 /// This sets global feature flag state and should never be called in a unit test.
@@ -91,6 +91,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::CloudAgentRunners,
         #[cfg(feature = "cloud_agent_execution_config")]
         FeatureFlag::CloudAgentExecutionConfig,
+        #[cfg(feature = "session_agent_messages")]
+        FeatureFlag::SessionAgentMessages,
         #[cfg(feature = "account_first_onboarding")]
         FeatureFlag::AccountFirstOnboarding,
         #[cfg(all(feature = "simulate_github_unauthed", debug_assertions))]

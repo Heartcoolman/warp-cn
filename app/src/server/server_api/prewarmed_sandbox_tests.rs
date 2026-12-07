@@ -308,7 +308,8 @@ fn configuration_uses_default_graphql_timeout_and_authentication() {
                 "githubCredentialContractVersion": 1,
                 "runnerPreparationContractVersion": 1,
                 "supportsDeferredRepositories": true,
-                "supportsAgentHooks": true
+                "supportsAgentHooks": true,
+                "supportsDeferredAgentHooks": true
             })
         );
     }));
@@ -641,8 +642,8 @@ fn authenticated_client() -> ServerApi {
 
 #[cfg(not(feature = "skip_login"))]
 fn authenticated_client_with_http(client: http_client::Client) -> ServerApi {
-    let auth_state = Arc::new(crate::auth::auth_state::AuthState::new_for_test());
-    auth_state.set_credentials(Some(crate::auth::credentials::Credentials::ApiKey {
+    let auth_state = Arc::new(warp_server_auth::auth_state::AuthState::new_for_test());
+    auth_state.set_credentials(Some(warp_server_auth::credentials::Credentials::ApiKey {
         key: "test-access-token".to_string(),
         owner_type: None,
     }));
@@ -675,7 +676,8 @@ fn all_endpoints_use_cached_credentials_and_expected_payloads() {
             "variables": {
                 "input": {
                     "sandboxId": "11111111-2222-3333-4444-555555555555",
-                    "supportsAgentHooks": true
+                    "supportsAgentHooks": true,
+                    "supportsDeferredAgentHooks": true
                 }
             }
         })))

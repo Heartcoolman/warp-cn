@@ -1,3 +1,5 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::queries::execution_config::{
     CloudProviderClientConfigs, ExecutionRepository, SourceRepo,
@@ -8,7 +10,6 @@ use crate::queries::task_restricted_git_credentials::{
 use crate::queries::task_secrets::TaskSecretEntry;
 use crate::request_context::RequestContext;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::QueryVariables)]
 pub struct PrewarmedSandboxConfigVariables {
@@ -23,6 +24,7 @@ pub struct PrewarmedSandboxConfigInput {
     pub runner_preparation_contract_version: Option<i32>,
     pub supports_deferred_repositories: Option<bool>,
     pub supports_agent_hooks: Option<bool>,
+    pub supports_deferred_agent_hooks: Option<bool>,
 }
 
 #[derive(cynic::QueryFragment)]
