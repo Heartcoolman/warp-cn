@@ -138,6 +138,7 @@ pub struct FeatureItem {
 }
 
 impl FeatureItem {
+<<<<<<< ours
     pub fn new(title: String, description: String, feature: Tip, ctx: &mut AppContext) -> Self {
         let editable_binding_name;
         let shortcut;
@@ -152,6 +153,21 @@ impl FeatureItem {
                 shortcut = tip.keyboard_shortcut(ctx);
             }
         }
+=======
+    pub fn new(
+        title: &'static str,
+        description: &'static str,
+        feature: Tip,
+        ctx: &mut AppContext,
+    ) -> Self {
+        let (editable_binding_name, shortcut) = match feature {
+            Tip::Hint(_) => (None, None),
+            Tip::Action(tip) => (
+                Some(tip.editable_binding_name()),
+                tip.keyboard_shortcut(ctx),
+            ),
+        };
+>>>>>>> theirs
 
         Self {
             title,

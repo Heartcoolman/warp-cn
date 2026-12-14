@@ -18,8 +18,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action_result::{AIAgentActionResultType, FileContext, RequestCommandOutputResult};
+use ai::document::AIDocumentId;
 use ai::hooks::PromptProvenance;
+use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
+use ai_types::{
+    AIConversationId, AmbientAgentTaskId, EntrypointType, PassiveSuggestionTriggerType, TaskId,
+};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use input_context::{input_context_for_request, parse_context_attachments};
@@ -29,8 +35,13 @@ use pending_response_streams::PendingResponseStreams;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 pub use slash_command::*;
 use warp_core::assertions::safe_assert;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentType, Task, ToolType, message};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellLaunchData;
+use warp_util::host_id::HostId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakViewHandle,
@@ -53,42 +64,36 @@ use super::queued_query::{
 use super::{BlocklistAIInputModel, ResponseStreamId, hooks};
 use crate::ai::AIRequestUsageModel;
 use crate::ai::agent::api::{self, ServerConversationToken};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
-use crate::ai::agent::task::TaskId;
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext,
-    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIIdentifiers,
-    BaseUserQuery, CancellationOutcome, CancellationReason, DocumentContentAttachmentSource,
-    EntrypointType, FileContext, FinishedAIAgentOutput, PassiveSuggestionResultType,
-    PassiveSuggestionTrigger, PassiveSuggestionTriggerType, RenderableAIError,
-    RequestCommandOutputResult, RequestCost, RequestMetadata, RunningCommand, StaticQueryType,
-    TransientNetworkErrorKind, UserQueryMode, extract_user_query_mode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentExchange, AIAgentExchangeId,
+    AIAgentInput, AIAgentOutputStatus, AIIdentifiers, BaseUserQuery, CancellationOutcome,
+    CancellationReason, DocumentContentAttachmentSource, FinishedAIAgentOutput,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, RequestCost,
+    RequestMetadata, RunningCommand, StaticQueryType, TransientNetworkErrorKind, UserQueryMode,
+    extract_user_query_mode,
 };
 use crate::ai::agent_events::AgentMessageEventMetadata;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::ClaudeHarness;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::agent_sdk::setup_observability::NativeFirstTurnSend;
 use crate::ai::document::ai_document_model::{
-    AIDocumentId, AIDocumentModel, AIDocumentUserEditStatus, DirtyOrchestrationEvent,
+    AIDocumentModel, AIDocumentUserEditStatus, DirtyOrchestrationEvent,
 };
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::skills::{ActiveSkillLookupError, SkillManager};
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::features::FeatureFlag;
 use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::model::FileLinkResolutionContext;
 use crate::persistence::ModelEvent;
-use crate::send_telemetry_from_ctx;
 use crate::server::server_api::AIApiError;
 #[cfg(not(target_family = "wasm"))]
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::ShellLaunchData;
-use crate::terminal::model::block::{
-    BlockId, CURSOR_MARKER, formatted_terminal_contents_for_input,
-};
+use crate::terminal::model::block::{CURSOR_MARKER, formatted_terminal_contents_for_input};
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::TerminalModel;
@@ -98,7 +103,6 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextResolver, TeamScope, UserWorkspaces,
 };
-
 const AGENT_SHELL_INTERRUPT_GRACE_PERIOD: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone)]
@@ -131,7 +135,7 @@ impl SessionContext {
 
     /// Returns the remote host ID if this is a `WarpifiedRemote` session with
     /// a connected `RemoteServerClient`.
-    pub fn host_id(&self) -> Option<&warp_core::HostId> {
+    pub fn host_id(&self) -> Option<&HostId> {
         match &self.session_type {
             Some(SessionType::WarpifiedRemote { host_id }) => host_id.as_ref(),
             Some(SessionType::Local) | None => None,
@@ -342,6 +346,8 @@ impl RequestInput {
 ///
 /// This is responsible for managing and updating blocklist AI state for a single terminal surface.
 pub struct BlocklistAIController {
+    #[cfg(not(target_family = "wasm"))]
+    native_first_turn_send: Option<NativeFirstTurnSend>,
     active_session: ModelHandle<ActiveSession>,
     input_model: ModelHandle<BlocklistAIInputModel>,
     context_model: ModelHandle<BlocklistAIContextModel>,
@@ -362,6 +368,7 @@ pub struct BlocklistAIController {
     /// harness driving it instead of being sent to Warp's agent.
     external_harness_prompt_sink:
         Option<async_channel::Sender<external_harness::ExternalHarnessPrompt>>,
+    harness_commit_attribution: bool,
     /// When set, cancellations of the bound native conversation are handed to the external
     /// harness driving it instead of interrupting the terminal.
     external_harness_cancel_sink:
@@ -798,8 +805,11 @@ impl BlocklistAIController {
             shared_session_state: shared_session::SharedSessionState::default(),
             native_prompt_conversation_id: None,
             external_harness_prompt_sink: None,
+            harness_commit_attribution: false,
             external_harness_cancel_sink: None,
             ambient_agent_task_id: None,
+            #[cfg(not(target_family = "wasm"))]
+            native_first_turn_send: None,
             attachments_download_dir: None,
             pending_auto_resume_handles: HashMap::new(),
             pending_local_claude_wakes: HashMap::new(),
@@ -900,7 +910,8 @@ impl BlocklistAIController {
         // first prompt as the server resolved it, when the driver fetched it for them. The copy
         // is only made when a hook could fire, so the inactive path adds nothing beyond the
         // check.
-        let prompt_text = hooks::HookRuntime::is_active(ctx)
+        let prompt_text = hooks::HookRuntime::active_snapshot(ctx)
+            .is_some()
             .then(|| match &input_query.input_query {
                 InputQueryType::UserSubmittedQueryFromInput { .. } => Some(query.clone()),
                 InputQueryType::AIInputType {
@@ -3330,6 +3341,11 @@ impl BlocklistAIController {
         self.attachments_download_dir = Some(dir);
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn set_native_first_turn_send(&mut self, observer: NativeFirstTurnSend) {
+        self.native_first_turn_send = Some(observer);
+    }
+
     fn start_new_conversation_for_request<'a>(
         &self,
         ctx: &'a mut ModelContext<Self>,
@@ -3508,6 +3524,14 @@ impl BlocklistAIController {
         );
         request_params.parent_agent_id = parent_agent_id;
         request_params.agent_name = agent_name;
+        #[cfg(not(target_family = "wasm"))]
+        if self.native_first_turn_send.is_some()
+            && request_input
+                .all_inputs()
+                .any(|input| matches!(input, AIAgentInput::StartFromAmbientRunPrompt { .. }))
+        {
+            request_params.native_first_turn_send = self.native_first_turn_send.take();
+        }
 
         let server_conversation_token_for_identifiers =
             conversation_data.server_conversation_token.clone();
@@ -3675,8 +3699,17 @@ impl BlocklistAIController {
                         && (conversation.exchange_count() == 0
                             || matches!(
                                 conversation.status(),
-                                ConversationStatus::Success | ConversationStatus::WaitingForEvents
+                                ConversationStatus::Success
+                                    | ConversationStatus::Blocked { .. }
+                                    | ConversationStatus::WaitingForEvents
                             )
+                            || (conversation
+                                .task_sync_mode()
+                                .suppresses_task_lifecycle_updates()
+                                && matches!(
+                                    conversation.status(),
+                                    ConversationStatus::Error | ConversationStatus::Cancelled
+                                ))
                             // The status is held in progress so the conversation never looks
                             // finished between a stop hook and the follow-up it asked for.
                             || hooks::turn::is_awaiting_follow_up(conversation_id, ctx))
