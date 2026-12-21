@@ -4,6 +4,7 @@ use settings_page::{
     Category, CategoryHeader, FilteredPageType, MatchData, PageTitle, PageType, SettingsWidget,
     categories_with_visible_content, search_terms_match,
 };
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -11,7 +12,6 @@ use warpui::{
 };
 
 use super::*;
-use crate::appearance::Appearance;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 
 fn billing_metadata(customer_type: CustomerType) -> BillingMetadata {
@@ -168,7 +168,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::Features,
     SettingsSection::Keybindings,
     SettingsSection::Privacy,
-    SettingsSection::Referrals,
     SettingsSection::Scripting,
     SettingsSection::SharedBlocks,
     SettingsSection::Teams,
@@ -204,7 +203,6 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::Features
             | SettingsSection::Keybindings
             | SettingsSection::Privacy
-            | SettingsSection::Referrals
             | SettingsSection::Scripting
             | SettingsSection::SharedBlocks
             | SettingsSection::Teams
@@ -336,6 +334,10 @@ fn from_slug_accepts_legacy_spellings() {
     assert_eq!(
         SettingsSection::from_slug("Oz Cloud API Keys"),
         Some(SettingsSection::WarpCloudAgentAPIKeys)
+    );
+    assert_eq!(
+        SettingsSection::from_slug("Referrals"),
+        Some(SettingsSection::Account)
     );
 }
 

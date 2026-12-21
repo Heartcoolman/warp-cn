@@ -32,7 +32,11 @@
 |:------:|:------:|
 | 菜单 · 命令面板 · 设置 · 对话框 · Tooltip<br/>Block actions · Resource Center · Onboarding 等 **客户端 UI** | 终端命令输出 · 服务端 GraphQL 字段 · **AI 模型回复原文** |
 
+<<<<<<< HEAD
 ---
+=======
+Warp Factories are defined in code and easy to deploy on any model or harness, with evals, benchmarks, and self-improvement built in. [Get early access](https://warp.dev/factories) or [book a demo](https://warp.dev/get-started) for a tailored walk-through of the platform. 
+>>>>>>> upstream/master
 
 ## 目录
 

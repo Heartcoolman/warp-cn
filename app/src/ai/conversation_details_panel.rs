@@ -4,7 +4,12 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Duration, Local};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, NotebookId, UserProfileWithUID,
+};
+use cloud_objects::ids::{ServerId, SyncId};
 use instant::Instant;
 use parking_lot::RwLock;
 use pathfinder_color::ColorU;
@@ -12,9 +17,14 @@ use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_cli::skill::SkillSpec;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::queries::get_runners::Runner;
 use warp_i18n::t;
+use warp_server_auth::user_uid::UserUid;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, SingleAxisConfig};
 use warpui::elements::{
@@ -35,9 +45,7 @@ use warpui::{
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent::conversation::AIAgentHarness;
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, StatusColorStyle,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, StatusColorStyle};
 use crate::ai::agent_conversations_model::entry::PrincipalType;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentRunDisplayStatus, TaskFetchError,
@@ -46,31 +54,23 @@ use crate::ai::agent_management::details_action_buttons::{
     ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
 };
 use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, OpenedFrom};
+use crate::ai::ambient_agents::cancel_task_with_toast;
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-use crate::ai::ambient_agents::{AmbientAgentTaskId, cancel_task_with_toast};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::view_util::{
     UsageLabelKind, effective_usage_unit, format_usage, usage_label,
 };
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
-use crate::appearance::Appearance;
-use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::notebooks::NotebookId;
-use crate::send_telemetry_from_ctx;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::util::time_format::{format_approx_duration_from_now, human_readable_precise_duration};
 use crate::view_components::DismissibleToast;
@@ -81,7 +81,7 @@ use crate::view_components::copyable_text_field::{
     COPY_FEEDBACK_DURATION, CopyableTextFieldConfig, render_copyable_text_field,
 };
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const FIELD_SPACING: f32 = 16.0;
@@ -1156,7 +1156,7 @@ impl ConversationDetailsPanel {
                 border_radius: Some(warpui::elements::CornerRadius::with_all(
                     warpui::elements::Radius::Percentage(50.),
                 )),
-                background: Some(blended_colors::accent(theme).into()),
+                background: Some(internal_colors::accent(theme).into()),
                 font_color: Some(ColorU::black()),
                 font_family_id: Some(appearance.ui_font_family()),
                 font_weight: Some(warpui::fonts::Weight::Bold),
@@ -1176,7 +1176,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .with_selectable(true)
         .finish();
 
@@ -1218,7 +1218,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let agent_name_element = if let Some(uid) = &executor.uid {
@@ -1275,7 +1275,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let value_field = render_copyable_text_field(
@@ -1314,7 +1314,7 @@ impl ConversationDetailsPanel {
         let theme = appearance.theme();
         let ui_font_size = appearance.ui_font_size();
         if fetch_error.is_access_denied() {
-            let icon_color = blended_colors::text_sub(theme, theme.surface_1());
+            let icon_color = internal_colors::text_sub(theme, theme.surface_1());
             let notice_icon =
                 ConstrainedBox::new(Icon::Info.to_warpui_icon(icon_color.into()).finish())
                     .with_width(STATUS_ICON_SIZE)
@@ -1326,7 +1326,7 @@ impl ConversationDetailsPanel {
                 appearance.ui_font_family(),
                 ui_font_size,
             )
-            .with_color(blended_colors::text_main(theme, theme.surface_1()))
+            .with_color(internal_colors::text_main(theme, theme.surface_1()))
             .with_style(Properties::default().weight(Weight::Semibold))
             .with_selectable(true)
             .finish();
@@ -1357,7 +1357,7 @@ impl ConversationDetailsPanel {
 
             return Container::new(notice_row)
                 .with_uniform_padding(10.)
-                .with_background(coloru_with_opacity(blended_colors::neutral_2(theme), 70))
+                .with_background(coloru_with_opacity(internal_colors::neutral_2(theme), 70))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
                 .finish();
         }
@@ -1406,7 +1406,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .with_style(Properties::default().weight(Weight::Semibold))
         .finish();
 
@@ -1514,7 +1514,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let circle_bg = harness_display::circle_background(harness, theme);
@@ -1570,7 +1570,7 @@ impl ConversationDetailsPanel {
         let skill_name = skill_spec.skill_name();
         let theme = appearance.theme();
         let ui_font_size = appearance.ui_font_size();
-        let sub_color = blended_colors::text_sub(theme, theme.surface_1());
+        let sub_color = internal_colors::text_sub(theme, theme.surface_1());
 
         let icon = ConstrainedBox::new(Icon::Warp.to_warpui_icon(theme.foreground()).finish())
             .with_width(20.)
@@ -1658,7 +1658,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let value_field = render_copyable_text_field(
@@ -1700,7 +1700,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         Some(
@@ -1739,7 +1739,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let commands_text = setup_commands
@@ -1804,7 +1804,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let mut section = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -1948,7 +1948,7 @@ impl ConversationDetailsPanel {
         let ui_font_size = appearance.ui_font_size();
 
         let label_text = Text::new(label.to_string(), appearance.ui_font_family(), ui_font_size)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let value_field = render_copyable_text_field(
@@ -1985,7 +1985,7 @@ impl ConversationDetailsPanel {
         let ui_font_size = appearance.ui_font_size();
 
         let label_text = Text::new(label.to_string(), appearance.ui_font_family(), ui_font_size)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let value_text = Text::new(value.to_string(), appearance.ui_font_family(), ui_font_size)
@@ -2170,7 +2170,9 @@ impl View for ConversationDetailsPanel {
         content.add_child(
             Container::new(
                 Container::new(Empty::new().finish())
-                    .with_border(Border::top(1.).with_border_fill(blended_colors::neutral_2(theme)))
+                    .with_border(
+                        Border::top(1.).with_border_fill(internal_colors::neutral_2(theme)),
+                    )
                     .finish(),
             )
             .with_margin_bottom(FIELD_SPACING)
@@ -2393,7 +2395,7 @@ impl View for ConversationDetailsPanel {
                     1.,
                     Container::new(scrollable_content)
                         .with_border(
-                            Border::left(1.).with_border_fill(blended_colors::neutral_2(theme)),
+                            Border::left(1.).with_border_fill(internal_colors::neutral_2(theme)),
                         )
                         .finish(),
                 )

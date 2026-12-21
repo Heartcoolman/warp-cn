@@ -1,6 +1,6 @@
 use anyhow::Result;
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features;
+use warp_features::{DEBUG_FLAGS, DOGFOOD_FLAGS, FeatureFlag, LOCAL_FLAGS, PREVIEW_FLAGS};
 
 fn main() -> Result<()> {
     // Install before any Cocoa call (ChannelState::new reads the bundle).
@@ -10,14 +10,14 @@ fn main() -> Result<()> {
     let config = warp_channel_config::load_config!("local");
 
     let mut state = ChannelState::new(Channel::Local, config)
-        .with_additional_features(features::DEBUG_FLAGS)
-        .with_additional_features(features::DOGFOOD_FLAGS)
-        .with_additional_features(features::PREVIEW_FLAGS)
-        .with_additional_features(features::LOCAL_FLAGS);
+        .with_additional_features(DEBUG_FLAGS)
+        .with_additional_features(DOGFOOD_FLAGS)
+        .with_additional_features(PREVIEW_FLAGS)
+        .with_additional_features(LOCAL_FLAGS);
 
     // Enable sandbox telemetry feature flag if the env var is set.
     if std::env::var("WITH_SANDBOX_TELEMETRY").is_ok() {
-        state = state.with_additional_features(&[features::FeatureFlag::WithSandboxTelemetry]);
+        state = state.with_additional_features(&[FeatureFlag::WithSandboxTelemetry]);
     }
 
     ChannelState::set(state);

@@ -49,6 +49,17 @@ impl ComputerUseMcpServer {
         if config.recording.is_some() {
             tool_router += Self::recording_tool_router();
         }
+        if config.narration_enabled
+            && matches!(
+                config.recording,
+                Some(crate::RecordingDestination::OzRun { .. })
+            )
+        {
+            tool_router += Self::narration_tool_router();
+        }
+        if config.screenshots.is_some() {
+            tool_router += Self::report_screenshot_tool_router();
+        }
         Self {
             session: Arc::new(Mutex::new(Session::new(config, actor_factory, recorder))),
             tool_router,
@@ -484,6 +495,24 @@ struct StopRecordingArgs {
     discard: Option<bool>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct NarrateArgs {
+    text: String,
+}
+
+#[tool_router(router = narration_tool_router)]
+impl ComputerUseMcpServer {
+    #[tool(
+        description = "During a requested narrated demo, timestamp one short script line (1–500 characters). Describe visible changes, not clicks. Never include sensitive input or unverified outcomes. Speech is best-effort; do not claim audio without confirmation."
+    )]
+    async fn narrate(
+        &self,
+        Parameters(args): Parameters<NarrateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(SessionCommand::Narrate { text: args.text }).await
+    }
+}
+
 #[tool_router(router = recording_tool_router)]
 impl ComputerUseMcpServer {
     #[tool(
@@ -513,6 +542,33 @@ impl ComputerUseMcpServer {
         self.run(SessionCommand::StopRecording {
             recording_id: args.recording_id,
             discard: args.discard.unwrap_or(false),
+        })
+        .await
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ReportScreenshotArgs {
+    /// A short (1 sentence) description of what is shown in the picture.
+    description: String,
+}
+
+#[tool_router(router = report_screenshot_tool_router)]
+impl ComputerUseMcpServer {
+    #[tool(
+        description = "Report the most recent screenshot to the user, making it available for \
+                       them to view after the conversation ends. Call this after a screenshot \
+                       that is relevant to the task, e.g. the UI you were asked to test or an \
+                       important visual element. It publishes the last image any of these tools \
+                       returned, including a zoom; a screenshot taken in parallel with this call \
+                       is not reported."
+    )]
+    async fn report_screenshot(
+        &self,
+        Parameters(args): Parameters<ReportScreenshotArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(SessionCommand::ReportScreenshot {
+            description: args.description,
         })
         .await
     }

@@ -264,7 +264,6 @@ pub(super) fn tool_input(action: &AIAgentActionType, envelope: &HookEnvelope) ->
             max_size_bytes,
             summary,
             description,
-            playback_speed_multiplier,
             window,
         } => {
             let mut fields = Map::new();
@@ -277,14 +276,10 @@ pub(super) fn tool_input(action: &AIAgentActionType, envelope: &HookEnvelope) ->
             insert_some(&mut fields, "max_size_bytes", *max_size_bytes);
             insert_some(&mut fields, "summary", summary.as_deref());
             insert_some(&mut fields, "description", description.as_deref());
-            insert_some(
-                &mut fields,
-                "playback_speed_multiplier",
-                *playback_speed_multiplier,
-            );
             insert_some(&mut fields, "window", window.as_ref());
             Value::Object(fields)
         }
+        AIAgentActionType::Narrate { text } => json!({ "text": text }),
         AIAgentActionType::StopRecording {
             recording_id,
             should_persist,
@@ -388,6 +383,7 @@ pub(super) fn mcp_server_id(action: &AIAgentActionType) -> Option<Uuid> {
         | AIAgentActionType::InsertCodeReviewComments { .. }
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
+        | AIAgentActionType::Narrate { .. }
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

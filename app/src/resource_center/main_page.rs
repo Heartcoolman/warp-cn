@@ -1,14 +1,16 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warp_i18n::t;
 use warpui::elements::{
-    Align, ClippedScrollStateHandle, ClippedScrollable, Container, CornerRadius, Element, Empty,
-    Fill, Flex, Hoverable, Icon, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
-    Radius, Shrinkable,
+    Align, ClippedScrollStateHandle, ClippedScrollable, Container, Element, Empty, Fill, Flex,
+    Hoverable, MainAxisSize, MouseStateHandle, ParentElement, Shrinkable,
 };
 use warpui::platform::Cursor;
 use warpui::presenter::ChildView;
-use warpui::ui_components::button::{ButtonVariant, TextAndIcon, TextAndIconAlignment};
-use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
+use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{
     AppContext, Entity, EntityId, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
     ViewHandle, WindowId,
@@ -17,31 +19,22 @@ use warpui::{
 use super::section_views::feature_section::FeatureSectionEvent;
 use super::section_views::{
     BUTTON_PADDING, DETAIL_FONT_SIZE, FOOTER_ICON_SIZE, SCROLLBAR_OFFSET, SCROLLBAR_WIDTH,
-    SECTION_SPACING, SECTION_SPACING_BOTTOM, SectionViewHandle,
+    SECTION_SPACING, SectionViewHandle,
 };
 use super::sections::sections;
 use super::{
     ChangelogSectionView, ContentSectionData, ContentSectionView, FeatureSection,
     FeatureSectionData, FeatureSectionView, Section, TipsCompleted,
 };
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::changelog_model::ChangelogModel;
-use crate::channel::ChannelState;
-use crate::features::FeatureFlag;
 use crate::resource_center::skip_tips_and_write_to_user_defaults;
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::Settings;
-use crate::themes::theme::{Blend, Fill as FillTheme};
 use crate::workspace::WorkspaceAction;
-
-const SEND_SVG_PATH: &str = "bundled/svg/send.svg";
 
 #[derive(Default)]
 struct MouseStateHandles {
     copy_version: MouseStateHandle,
-    invite_people: MouseStateHandle,
     skip_tips: MouseStateHandle,
 }
 
@@ -341,6 +334,7 @@ impl ResourceCenterMainView {
         .finish()
     }
 
+<<<<<<< ours
     fn render_invite_button(&self, appearance: &Appearance) -> Box<dyn Element> {
         let default_styles = UiComponentStyles {
             font_size: Some(DETAIL_FONT_SIZE),
@@ -412,6 +406,8 @@ impl ResourceCenterMainView {
         .finish()
     }
 
+=======
+>>>>>>> theirs
     fn render_skip_tips_button(&self, appearance: &Appearance) -> Box<dyn Element> {
         Container::new(
             Align::new(
@@ -504,18 +500,9 @@ impl View for ResourceCenterMainView {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let body = self.render_body(appearance);
-        let invite_button = self.render_invite_button(appearance);
         let skip_tips = self.render_skip_tips_button(appearance);
 
         let mut main_page = Flex::column();
-
-        if !AuthStateProvider::as_ref(app)
-            .get()
-            .is_anonymous_or_logged_out()
-            && !FeatureFlag::AvatarInTabBar.is_enabled()
-        {
-            main_page = main_page.with_child(invite_button);
-        }
 
         if !self.tips_completed.as_ref(app).skipped_or_completed
             && !FeatureFlag::AvatarInTabBar.is_enabled()

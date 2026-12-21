@@ -7,6 +7,10 @@ use std::time::Duration;
 
 use crate::{Action, Key, MouseButton, ScrollDirection, TargetedAction, Vector2I};
 
+#[cfg(any(linux, windows))]
+#[path = "overlay_end_card.rs"]
+pub(crate) mod end_card;
+
 /// A group of semantic actions dispatched in one `UseComputer` call.
 ///
 /// One entry represents one *successful* `UseComputer` call: `offset` is when
@@ -230,9 +234,9 @@ const PILL_BOTTOM_MARGIN: i32 = 90;
 /// blocked gap the cut removes; the post-action window is longer so the action's
 /// on-screen effect (and its overlay pill) stays visible. Neither is a
 /// transition and neither changes the 1x playback rate inside a segment.
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 const SEGMENT_MARGIN_PRE: Duration = Duration::from_millis(250);
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 const SEGMENT_MARGIN_POST: Duration = Duration::from_millis(1000);
 
 // --- Pointer (click ripple / drag trail) annotation constants ----------------
@@ -307,7 +311,7 @@ fn drag_trail_fade_duration() -> Duration {
 /// of the 1x source master that is kept; `output_start` is where that interval
 /// begins on the compacted output timeline (segments are concatenated in source
 /// order with all gaps removed).
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KeepSegment {
     pub(crate) source_start: Duration,
@@ -315,7 +319,7 @@ pub(crate) struct KeepSegment {
     pub(crate) output_start: Duration,
 }
 
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 fn frame_duration(frame_rate: u32) -> Duration {
     Duration::from_secs_f64(1.0 / frame_rate.max(1) as f64)
 }
@@ -325,7 +329,7 @@ fn frame_duration(frame_rate: u32) -> Duration {
 /// and finish collapse into the same frame (for example an instantaneous call).
 /// Returns `None` when the clamped interval is empty (the group falls entirely
 /// at or beyond `source_duration`).
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 fn group_source_interval(
     entry: &ActionLogEntry,
     source_duration: Duration,
@@ -381,7 +385,7 @@ fn overlay_display_interval(
 /// windows become one contiguous segment), and each merged segment is assigned
 /// an `output_start` equal to the cumulative duration of the segments before
 /// it. Source gaps between merged segments are removed entirely by the cut.
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 pub(crate) fn build_keep_segments(
     entries: &[ActionLogEntry],
     source_duration: Duration,
@@ -503,8 +507,19 @@ pub(crate) fn build_overlay_ass(
     source_duration: Duration,
     frame_rate: u32,
 ) -> String {
-    let (width, height) = dimensions;
     let segments = build_keep_segments(entries, source_duration, frame_rate);
+    build_overlay_ass_for_segments(entries, dimensions, source_duration, frame_rate, &segments)
+}
+
+#[cfg(any(linux, windows, test))]
+pub(crate) fn build_overlay_ass_for_segments(
+    entries: &[ActionLogEntry],
+    dimensions: (u32, u32),
+    source_duration: Duration,
+    frame_rate: u32,
+    segments: &[KeepSegment],
+) -> String {
+    let (width, height) = dimensions;
     let frame = frame_duration(frame_rate);
 
     let mut script = String::new();
@@ -546,7 +561,7 @@ pub(crate) fn build_overlay_ass(
                 Some(interval) => interval,
                 None => continue,
             };
-        let Some((out_start, out_end)) = remap_source_interval(start, finish, &segments) else {
+        let Some((out_start, out_end)) = remap_source_interval(start, finish, segments) else {
             continue;
         };
 
@@ -578,11 +593,11 @@ pub(crate) fn build_overlay_ass(
     // classified once, so a drag split across `UseComputer` calls renders one
     // continuous trail rather than a per-entry held press plus stray moves.
     let stream = flatten_pointer_events(&ordered);
-    append_recording_pointer_dialogues(&mut script, &stream, &segments, width, height);
+    append_recording_pointer_dialogues(&mut script, &stream, segments, width, height);
     // The synthetic cursor is drawn above everything else: the capture
     // composites no real cursor (see `append_cursor_dialogues`), so this pass
     // is the artifact's only visible pointer.
-    append_cursor_dialogues(&mut script, &stream, &segments, width, height);
+    append_cursor_dialogues(&mut script, &stream, segments, width, height);
     script
 }
 

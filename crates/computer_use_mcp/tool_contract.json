@@ -29,6 +29,10 @@
       "arguments": ["button", "screenshot"],
       "required": []
     },
+    "report_screenshot": {
+      "arguments": ["description"],
+      "required": ["description"]
+    },
     "screenshot": {
       "arguments": [],
       "required": []
@@ -36,6 +40,10 @@
     "scroll": {
       "arguments": ["amount", "direction", "modifiers", "screenshot", "x", "y"],
       "required": ["direction", "x", "y"]
+    },
+    "narrate": {
+      "arguments": ["text"],
+      "required": ["text"]
     },
     "start_recording": {
       "arguments": ["description", "title"],

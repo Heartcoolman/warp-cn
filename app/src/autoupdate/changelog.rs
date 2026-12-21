@@ -6,12 +6,16 @@ use channel_versions::{Changelog, ChannelVersions, MarkdownSection};
 use chrono::DateTime;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
+use warp_core::channel::{Channel, ChannelState};
 use warp_errors::report_error;
 
 use super::channel_versions::fetch_channel_versions;
 use super::release_assets_directory_url;
+<<<<<<< ours
 use crate::channel::{Channel, ChannelState};
 use crate::github_update;
+=======
+>>>>>>> theirs
 use crate::server::server_api::ServerApi;
 
 pub async fn get_current_changelog(server_api: Arc<ServerApi>) -> Result<Option<Changelog>> {

@@ -1,28 +1,32 @@
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::AIAgentActionResultType;
 #[cfg(not(target_family = "wasm"))]
 use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+#[cfg(not(target_family = "wasm"))]
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use futures::FutureExt;
 use futures::future::BoxFuture;
+#[cfg(not(target_family = "wasm"))]
+use warp_core::send_telemetry_from_ctx;
+#[cfg(not(target_family = "wasm"))]
+use warp_features::FeatureFlag;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;
 use warpui::{Entity, ModelContext};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::action_model::recording_controller::video_recording_enabled;
 #[cfg(not(target_family = "wasm"))]
-use crate::ai::{
-    agent::AIAgentActionResultType,
-    blocklist::{
-        BlocklistAIHistoryModel,
-        action_model::{
-            RecordingTelemetryEvent,
-            recording_controller::{RecordingController, StopRecordingControllerError},
-            recording_finalize::{FinalizeReason, finalize_recording_by_id},
-        },
-    },
+use crate::ai::blocklist::action_model::recording_controller::{
+    RecordingController, StopRecordingControllerError,
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::send_telemetry_from_ctx;
+use crate::ai::blocklist::action_model::recording_finalize::finalize_recording_by_id;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::blocklist::action_model::recording_telemetry::RecordingTelemetryEvent;
 
 pub struct StopRecordingExecutor;
 
@@ -38,8 +42,10 @@ impl StopRecordingExecutor {
         _ctx: &mut ModelContext<Self>,
     ) -> bool {
         let ExecuteActionInput { action, .. } = input;
-        matches!(action.action, AIAgentActionType::StopRecording { .. })
-            && video_recording_enabled()
+        matches!(
+            action.action,
+            AIAgentActionType::StopRecording { .. } | AIAgentActionType::Narrate { .. }
+        ) && video_recording_enabled()
     }
 
     #[cfg_attr(target_family = "wasm", allow(unused_variables))]
@@ -59,6 +65,25 @@ impl StopRecordingExecutor {
                 action,
                 conversation_id,
             } = input;
+            if let AIAgentActionType::Narrate { text } = &action.action {
+                use ai::agent::action_result::NarrateResult;
+                if !FeatureFlag::ComputerUseNarration.is_enabled() || !video_recording_enabled() {
+                    return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                        NarrateResult::Error("Narration is unavailable.".into()),
+                    ))
+                    .into();
+                }
+                let result = RecordingController::handle(ctx).update(ctx, |controller, _| {
+                    controller.narrate(conversation_id, text)
+                });
+                return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                    match result {
+                        Ok(()) => NarrateResult::Recorded,
+                        Err(error) => NarrateResult::Error(error.to_owned()),
+                    },
+                ))
+                .into();
+            }
             let AIAgentActionType::StopRecording {
                 recording_id,
                 should_persist,
