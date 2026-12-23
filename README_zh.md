@@ -12,7 +12,7 @@
 [![GitHub forks](https://img.shields.io/github/forks/Heartcoolman/warp-cn?style=flat-square&logo=github)](https://github.com/Heartcoolman/warp-cn/network/members)
 [![GitHub release](https://img.shields.io/github/v/release/Heartcoolman/warp-cn?include_prereleases&style=flat-square&label=release)](https://github.com/Heartcoolman/warp-cn/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=flat-square)](#快速开始)
-[![License](https://img.shields.io/badge/license-AGPL--3.0%20%2F%20MIT-green?style=flat-square)](#许可证)
+[![License](https://img.shields.io/badge/code-AGPL--3.0%20%2F%20MIT-green?style=flat-square)](#许可证)
 
 <br/>
 
@@ -272,7 +272,9 @@ script/generate_update_keys.sh
 
 ## 许可证
 
-与上游一致：
+`README.md` 和 `README_zh.md` 中由 Heartcoolman 独立创作、享有版权的中文说明文字采用 [MITNC-1.0](LICENSE-MITNC)。此许可不涵盖上游文档的翻译或改编、代码示例、图片、商标或其他第三方内容。
+
+代码许可与上游一致：
 
 | 范围 | 协议 |
 |:----:|:----:|
