@@ -6,12 +6,13 @@ use computer_use::{
     overlay_labels_for,
 };
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use crate::actions::{self, ActionPlan, Capture, PlanContext, ToolRequest};
 use crate::coords::ScreenGeometry;
 use crate::keys::KeyPlatform;
 use crate::recording::{self, ActiveRecording};
-use crate::{ComputerUseMcpConfig, ToolError};
+use crate::{ComputerUseMcpConfig, REPORT_SCREENSHOT_TIMEOUT, ToolError, publish};
 
 pub(crate) type ActorFactory = Box<dyn Fn() -> Box<dyn Actor> + Send + Sync>;
 
@@ -26,9 +27,15 @@ pub(crate) enum SessionCommand {
         title: Option<String>,
         description: Option<String>,
     },
+    Narrate {
+        text: String,
+    },
     StopRecording {
         recording_id: String,
         discard: bool,
+    },
+    ReportScreenshot {
+        description: String,
     },
 }
 
@@ -51,6 +58,9 @@ pub(crate) struct Session {
     /// The geometry of the most recent full screenshot, which defines the coordinate space of
     /// every tool's input.
     geometry: Option<ScreenGeometry>,
+    /// The most recent image a tool call returned to the model, which is the one
+    /// `report_screenshot` publishes.
+    last_returned_image: Option<Screenshot>,
     recorder: Box<dyn Recorder>,
     recording: Option<ActiveRecording>,
     recordings_started: u32,
@@ -69,6 +79,7 @@ impl Session {
             actor: None,
             held: HeldInput::default(),
             geometry: None,
+            last_returned_image: None,
             recorder,
             recording: None,
             recordings_started: 0,
@@ -84,10 +95,24 @@ impl Session {
             SessionCommand::StartRecording { title, description } => {
                 self.start_recording(title, description).await
             }
+            SessionCommand::Narrate { text } => {
+                let recording = self
+                    .recording
+                    .as_mut()
+                    .ok_or("No recording is in progress.")?;
+                recording.action_log.narrate(&mut recording.handle, &text)?;
+                Ok(ToolOutput {
+                    text: json!({ "status": "recorded" }).to_string(),
+                    image: None,
+                })
+            }
             SessionCommand::StopRecording {
                 recording_id,
                 discard,
             } => self.stop_recording(&recording_id, discard).await,
+            SessionCommand::ReportScreenshot { description } => {
+                self.report_screenshot(&description).await
+            }
         }
     }
 
@@ -110,7 +135,11 @@ impl Session {
             },
         )?;
         let result = self.perform(&plan).await?;
-        self.output(&request, plan, result)
+        let output = self.output(&request, plan, result)?;
+        if let Some(image) = &output.image {
+            self.last_returned_image = Some(image.clone());
+        }
+        Ok(output)
     }
 
     async fn capture_full_screen(&mut self) -> Result<(), ToolError> {
@@ -329,7 +358,34 @@ impl Session {
             .recording
             .as_ref()
             .ok_or("Recording is disabled.")?;
-        recording::finish(self.recorder.as_ref(), recording, destination, reason).await
+        recording::finish(
+            self.recorder.as_ref(),
+            recording,
+            destination,
+            reason,
+            self.config.recording_end_card,
+            self.config.narration_enabled,
+        )
+        .await
+    }
+
+    async fn report_screenshot(&self, description: &str) -> Result<ToolOutput, ToolError> {
+        let destination = self
+            .config
+            .screenshots
+            .as_ref()
+            .ok_or("Reporting screenshots is disabled.")?;
+        let image = self.last_returned_image.as_ref().ok_or(
+            "No screenshot found: no tool call in this session has returned an image yet. Take \
+             a screenshot, then report it.",
+        )?;
+        let deadline = Instant::now() + REPORT_SCREENSHOT_TIMEOUT;
+        let published =
+            publish::publish_screenshot(image, destination, description, deadline).await?;
+        Ok(ToolOutput {
+            text: published.to_string(),
+            image: None,
+        })
     }
 
     #[cfg(test)]

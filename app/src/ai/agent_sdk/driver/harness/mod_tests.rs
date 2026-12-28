@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use cloud_object_models::HarnessModelConfig;
 use futures::channel::oneshot;
 use tempfile::TempDir;
 use warp_cli::agent::{Harness, HarnessTransport};
@@ -20,7 +21,6 @@ use crate::ai::agent_sdk::driver::{
     AgentDriver, AgentDriverError, HarnessSetupStage, IdleTimeoutSender,
 };
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::parse_event;
 use crate::terminal::cli_agent_sessions::{
@@ -131,15 +131,15 @@ fn acp_transport_does_not_affect_the_oz_harness() {
 fn a_harness_with_a_fixed_transport_sends_no_transport_report() {
     use super::fixed_transport;
 
-    // Pi is driven over ACP whatever transport the run was dispatched with, so the option
-    // does not describe it and the server rejects a report for it.
-    assert_eq!(fixed_transport(Harness::Pi), Some(HarnessTransport::Acp));
-    for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
-        let kind = harness_kind(Harness::Pi, transport).unwrap();
-        assert!(
-            matches!(&kind, HarnessKind::ThirdParty(harness) if harness.harness() == Harness::Pi)
-        );
-        assert!(!kind.reports_transport(), "{transport:?}");
+    // Pi and Antigravity are driven over ACP whatever transport the run was dispatched with,
+    // so the option does not describe them and the server rejects a report for them.
+    for harness in [Harness::Pi, Harness::Antigravity] {
+        assert_eq!(fixed_transport(harness), Some(HarnessTransport::Acp));
+        for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
+            let kind = harness_kind(harness, transport).unwrap();
+            assert!(matches!(&kind, HarnessKind::ThirdParty(inner) if inner.harness() == harness));
+            assert!(!kind.reports_transport(), "{harness:?} over {transport:?}");
+        }
     }
 
     // The harnesses the transport option selects report it, over either transport.

@@ -1,4 +1,9 @@
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
+use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions, Owner};
+use cloud_objects::ids::{ServerId, SyncId};
 use warp_cli::agent::Harness;
 use warpui::App;
 
@@ -9,14 +14,9 @@ use super::{
     build_non_oz_model_snapshot, build_oz_model_snapshot, build_runner_snapshot,
     environment_snapshot,
 };
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
 use crate::ai::local_harness_setup::LocalHarnessSetupState;
 use crate::ai::orchestration::config_state::{AuthSecretSelection, OrchestrationConfigState};
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectMetadata, CloudObjectPermissions, Owner};
-use crate::server::ids::{ServerId, SyncId};
 use crate::workspaces::user_workspaces::TeamContextForOperation;
 
 fn entry(harness: Harness, display_name: &str, enabled: bool) -> HarnessEntryInput {
@@ -71,17 +71,19 @@ fn environment(id: SyncId, name: &str, owner: Owner) -> CloudAmbientAgentEnviron
 // ── Harness ─────────────────────────────────────────────────────────
 
 #[test]
-fn harness_snapshot_excludes_gemini_and_selects_initial() {
+fn harness_snapshot_excludes_unsupported_harnesses_and_selects_initial() {
     let entries = vec![
         entry(Harness::Oz, "Warp", true),
         entry(Harness::Claude, "Claude Code", true),
         entry(Harness::Gemini, "Gemini", true),
+        entry(Harness::Antigravity, "Antigravity", true),
+        entry(Harness::Unknown, "Antigravity", true),
     ];
 
     let snapshot = build_harness_snapshot(entries, "claude", None, false, &all_ready);
 
     let ids: Vec<&str> = snapshot.rows.iter().map(|r| r.id.as_str()).collect();
-    assert!(!ids.contains(&"gemini"));
+    assert_eq!(ids, ["oz", "claude"]);
     assert_eq!(snapshot.selected_id.as_deref(), Some("claude"));
     assert_eq!(snapshot.status, OptionSourceStatus::Ready);
     assert!(snapshot.rows.iter().all(|r| r.harness.is_some()));
@@ -134,6 +136,7 @@ fn harness_snapshot_marks_missing_local_cli_disabled_and_sorts_last() {
         | Harness::Gemini
         | Harness::Pi
         | Harness::Codex
+        | Harness::Antigravity
         | Harness::Unknown => LocalHarnessSetupState::Ready,
     };
 

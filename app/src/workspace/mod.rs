@@ -38,8 +38,11 @@ pub use view::{
     NEW_SESSION_MENU_BUTTON_POSITION_ID, NEW_TAB_BUTTON_POSITION_ID, PANEL_HEADER_HEIGHT,
     TAB_BAR_HEIGHT, TOTAL_TAB_BAR_HEIGHT, WORKSPACE_PADDING, Workspace,
 };
+use warp_core::channel::{Channel, ChannelState};
 use warp_core::context_flag::ContextFlag;
+use warp_features::FeatureFlag;
 use warp_i18n::t;
+use warpui::AppContext;
 use warpui::accessibility::AccessibilityVerbosity;
 use warpui::elements::DropTargetData;
 use warpui::keymap::{BindingDescription, EditableBinding, FixedBinding};
@@ -47,9 +50,12 @@ use warpui::{AppContext, SingletonEntity};
 
 use crate::ai::AIRequestUsageModel;
 use crate::ai::blocklist::NEW_AGENT_PANE_LABEL;
+<<<<<<< ours
 use crate::ai::skills::SkillManager;
 use crate::channel::{Channel, ChannelState};
 use crate::features::FeatureFlag;
+=======
+>>>>>>> theirs
 use crate::palette::PaletteMode;
 use crate::server::telemetry::{AgentModeEntrypoint, PaletteSource};
 use crate::settings::AISettings;
@@ -1735,6 +1741,7 @@ fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
         .with_group(bindings::BindingGroup::Settings.as_str())
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
+<<<<<<< ours
             "workspace:show_settings_referrals_page",
             BindingDescription::new(t!("command-open-settings-referrals")),
             WorkspaceAction::ShowSettingsPage(SettingsSection::Referrals),
@@ -1742,6 +1749,8 @@ fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
         .with_group(bindings::BindingGroup::Settings.as_str())
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
+=======
+>>>>>>> theirs
             "workspace:show_settings_environments_page",
             BindingDescription::new(t!("command-open-settings-environments")),
             WorkspaceAction::ShowSettingsPage(SettingsSection::CloudEnvironments),
@@ -1772,6 +1781,7 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
     // Add the ability to open all overflow menu items to the command palette.
     app.register_editable_bindings([
         EditableBinding::new(
+<<<<<<< ours
             "workspace:show_invite_modal",
             BindingDescription::fluent("binding-workspace-invite-people"),
             WorkspaceAction::ShowReferralSettingsPage,
@@ -1779,6 +1789,8 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
         .with_context_predicate(id!("Workspace"))
         .with_custom_action(CustomAction::ReferAFriend),
         EditableBinding::new(
+=======
+>>>>>>> theirs
             "workspace:link_to_slack",
             BindingDescription::fluent("binding-workspace-link-to-slack"),
             WorkspaceAction::JoinSlack,

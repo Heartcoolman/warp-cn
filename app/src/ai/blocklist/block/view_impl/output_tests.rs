@@ -1,6 +1,10 @@
 use std::time::{Duration, SystemTime};
 
 use ai::agent::action::{UploadArtifactRequest, UseComputerRequest};
+use ai::agent::action_result::{
+    RecordingStarted, RecordingStopped, StartRecordingResult, StopRecordingResult,
+    UploadArtifactResult,
+};
 use ai::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
 use computer_use::{Action, ScreenshotParams, Target, TargetedAction};
 use repo_metadata::repositories::DetectedRepositories;
@@ -16,10 +20,6 @@ use super::{
     RecordingCardText, format_upload_artifact_text, parsed_skill_for_common_locations,
     read_skill_display_text, should_decorate_recorded_use_computer, start_recording_card_text,
     stop_recording_card_text, usage_pill_text,
-};
-use crate::ai::agent::{
-    RecordingStarted, RecordingStopped, StartRecordingResult, StopRecordingResult,
-    UploadArtifactResult,
 };
 use crate::ai::skills::SkillManager;
 use crate::settings::{AISettings, UsageDisplayUnit};
@@ -212,6 +212,7 @@ fn use_computer_decoration_skips_screenshot_only_rows() {
 
 fn make_skill(name: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: name.to_string(),
         description: String::new(),
         path: LocalOrRemotePath::Local(
@@ -277,6 +278,7 @@ fn remote_location(host_id: &HostId, path: &str) -> LocalOrRemotePath {
 fn parsed_skill_for_common_locations_resolves_cached_remote_skill() {
     let host_id = HostId::new("remote-host".to_string());
     let skill = ParsedSkill {
+        referenced_source: None,
         name: "deploy".to_string(),
         description: "Deploy skill".to_string(),
         path: remote_location(&host_id, "/repo/.agents/skills/deploy/SKILL.md"),
@@ -314,6 +316,7 @@ fn parsed_skill_for_common_locations_does_not_mix_remote_hosts() {
     let first_host = HostId::new("first-host".to_string());
     let second_host = HostId::new("second-host".to_string());
     let skill = ParsedSkill {
+        referenced_source: None,
         name: "deploy".to_string(),
         description: "Deploy skill".to_string(),
         path: remote_location(&first_host, "/repo/.agents/skills/deploy/SKILL.md"),

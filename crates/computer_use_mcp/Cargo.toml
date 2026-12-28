@@ -10,12 +10,14 @@ license.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 command.workspace = true
+futures-lite.workspace = true
 computer_use.workspace = true
 log.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = [
     "fs",
     "io-std",
@@ -33,4 +35,3 @@ libc.workspace = true
 async-trait.workspace = true
 computer_use = { workspace = true, features = ["test-util"] }
 rmcp = { workspace = true, features = ["client"] }
-tempfile.workspace = true

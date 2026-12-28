@@ -237,6 +237,7 @@ fn environment_skill_setup_without_cwd_scoping_sets_no_listing_fallback() {
 
 fn project_skill(name: &str, dir: &Path) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: name.into(),
         description: name.into(),
         content: name.into(),
@@ -531,6 +532,7 @@ fn repository_source(repo: &str, path: &str, strict: bool) -> ConfiguredHookSour
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 
@@ -545,6 +547,7 @@ fn worker_source(path: &str, strict: bool) -> ConfiguredHookSource {
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 
@@ -761,7 +764,7 @@ async fn run_shell_hook(app: &mut App) {
     let dispatch = app.update(|ctx| {
         let runtime = HookRuntime::as_ref(ctx);
         let envelope = test_envelope(
-            crate::ai::agent::conversation::AIConversationId::new(),
+            ai_types::AIConversationId::new(),
             HookPayload::ToolPre {
                 action: AIAgentActionType::RequestCommandOutput {
                     command: "ls".to_owned(),

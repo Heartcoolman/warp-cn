@@ -1,3 +1,5 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_i18n::t;
 use warpui::elements::{
     ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable, MouseStateHandle,
@@ -5,9 +7,6 @@ use warpui::elements::{
 };
 use warpui::platform::Cursor;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
-
-use crate::appearance::Appearance;
-use crate::ui_components::icons::Icon;
 
 pub enum NewFeaturePopupLabel {
     /// A static label.

@@ -3,24 +3,27 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
+use cloud_objects::ids::ServerId;
 use email_address::EmailAddress;
 use itertools::Itertools;
 use lazy_static::lazy_static;
-use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
-use regex::Regex;
-use serde::{Deserialize, Serialize};
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
-use warpui::clipboard::ClipboardContent;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+use warp_server_auth::user_uid::UserUid;
 use warpui::elements::{
     Align, Border, ChildAnchor, Clipped, ClippedScrollStateHandle, ConstrainedBox, Container,
-    CornerRadius, CrossAxisAlignment, Element, Flex, FormattedTextElement, HighlightedHyperlink,
-    Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning, ParentAnchor,
-    ParentElement, ParentOffsetBounds, Radius, SavePosition, ScrollTarget, ScrollToPositionMode,
-    Shrinkable, Stack, Text,
+    CornerRadius, CrossAxisAlignment, Element, Flex, Hoverable, MainAxisAlignment, MainAxisSize,
+    MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius,
+    SavePosition, ScrollTarget, ScrollToPositionMode, Shrinkable, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::platform::Cursor;
@@ -41,18 +44,14 @@ use super::settings_page::{
     MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle, SettingsWidget, render_banner,
     render_cta_banner, render_customer_type_badge, render_separator, render_sub_header,
 };
-use super::tab_menu::Tabs;
 use super::transfer_ownership_confirmation_modal::{
     TransferOwnershipConfirmationEvent, TransferOwnershipConfirmationModal,
 };
 use crate::ai::AIRequestUsageModel;
-use crate::appearance::Appearance;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
-use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthStateProvider, UserUid};
+use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectEventEntrypoint, Space};
 use crate::drive::cloud_action_confirmation_dialog::{
     CloudActionConfirmationDialog, CloudActionConfirmationDialogEvent,
     CloudActionConfirmationDialogVariant,
@@ -64,14 +63,9 @@ use crate::menu::{self, Menu, MenuItem, MenuItemFields};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::network::NetworkStatus;
 use crate::pricing::PricingInfoModel;
-use crate::send_telemetry_from_ctx;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
-use crate::themes::theme::Blend;
-use crate::themes::{self};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::view_components::{
     ClickableTextInput, ClickableTextInputAction, ClickableTextInputEvent, ToastFlavor,
 };
@@ -129,6 +123,7 @@ fn or_join_workspace_or_team_header() -> &'static str {
 }
 
 // Styling for team management page
+<<<<<<< ours
 fn leave_team_button_label() -> String {
     warp_i18n::t!("settings-teams-leave-team-button")
 }
@@ -150,9 +145,16 @@ fn approve_domains_button_label() -> String {
 fn send_email_invites_button_label() -> String {
     warp_i18n::t!("settings-teams-send-email-invites-button")
 }
+=======
+const LEAVE_TEAM_BUTTON_LABEL: &str = "Leave team";
+const DELETE_TEAM_BUTTON_LABEL: &str = "Delete team";
+const CREATE_TEAM_BUTTON_LABEL: &str = "Create";
+const EMAILS_PLACEHOLDER: &str = "Enter email addresses";
+const SEND_EMAIL_INVITES_BUTTON_LABEL: &str = "Send";
+>>>>>>> theirs
 const BUTTON_WIDTH: f32 = 82.;
 const BUTTON_HEIGHT: f32 = 40.;
-const COPY_LINK_LEFT_PADDING: f32 = 7.;
+const INVITE_BUTTON_LEFT_PADDING: f32 = 7.;
 const LEAVE_TEAM_BUTTON_WIDTH: f32 = 115.;
 const SCROLLABLE_LIST_ITEM_PADDING: f32 = 10.;
 const CLOSE_BUTTON_ICON_SIZE: f32 = 20.;
@@ -163,6 +165,7 @@ const SUBSECTION_HEADER_FONT_SIZE: f32 = 18.;
 const SUBSUBSECTION_HEADER_FONT_SIZE: f32 = 14.;
 const OWNER_STATE_CHIP_ACCENT_OPACITY: u8 = 30;
 
+<<<<<<< ours
 fn invalid_domains_instructions() -> String {
     warp_i18n::t!("settings-teams-invalid-domains-instructions")
 }
@@ -183,6 +186,11 @@ fn invite_by_email_expiry_instructions() -> String {
 fn invalid_emails_instructions() -> String {
     warp_i18n::t!("settings-teams-invalid-emails-instructions")
 }
+=======
+const INVITE_BY_EMAIL_INSTRUCTIONS: &str = "Send email invitations to join the team. Separate addresses with commas. Invitations are valid for 7 days.";
+const INVALID_EMAILS_INSTRUCTIONS: &str =
+    "Some of the provided email addresses are invalid, already invited, or members of the team.";
+>>>>>>> theirs
 
 fn offline_text() -> String {
     warp_i18n::t!("settings-teams-offline")
@@ -199,16 +207,13 @@ enum TeamFooterAction {
 }
 
 lazy_static! {
-    static ref DOMAIN_NAME_REGEX: Regex =
-        Regex::new(r"^([a-zA-Z0-9]+(-[a-zA-Z0-9]+)*\.)+[a-zA-Z0-9]{2,}$")
-            .expect("regex should not fail to compile");
     static ref EMAIL_INVITE_PENDING_COLOR: ColorU = ColorU::new(243, 185, 17, 255);
     static ref PAST_DUE_BADGE_COLOR: ColorU = ColorU::new(254, 253, 194, 255);
     static ref UNPAID_BADGE_COLOR: ColorU = ColorU::new(255, 130, 114, 255);
     static ref DELINQUENCY_BADGE_TEXT_COLOR: ColorU = ColorU::new(0, 0, 0, 190);
 }
 
-fn owner_state_chip_text_color(theme: &themes::theme::WarpTheme) -> ColorU {
+fn owner_state_chip_text_color(theme: &warp_core::ui::theme::WarpTheme) -> ColorU {
     let chip_background = theme
         .background()
         .blend(&theme.accent().with_opacity(OWNER_STATE_CHIP_ACCENT_OPACITY));
@@ -219,7 +224,7 @@ fn dim_color(color: ColorU) -> ColorU {
     ColorU::new(color.r, color.g, color.b, color.a / 2)
 }
 
-fn item_row_text_color(appearance: &Appearance, is_disabled: bool) -> themes::theme::Fill {
+fn item_row_text_color(appearance: &Appearance, is_disabled: bool) -> warp_core::ui::theme::Fill {
     if is_disabled {
         appearance.theme().disabled_ui_text_color()
     } else {
@@ -236,9 +241,7 @@ pub enum TeamsPageAction {
     LeaveTeam,
     ShowLeaveTeamConfirmationDialog,
     ShowDeleteTeamConfirmationDialog,
-    CopyLink(String),
     CreateTeam,
-    ChangeInviteViewOption(TeamsInviteOption),
     DeletePendingEmailInvitation {
         team_uid: ServerId,
         invitee_email: String,
@@ -253,20 +256,6 @@ pub enum TeamsPageAction {
         workspace_uid: WorkspaceUid,
         member_email: String,
         workspace_name: String,
-    },
-    ToggleIsInviteLinkEnabled {
-        team_uid: ServerId,
-        current_state: bool,
-    },
-    ResetInviteLinks {
-        team_uid: ServerId,
-    },
-    AddDomainRestrictions {
-        team_uid: ServerId,
-    },
-    DeleteDomainRestriction {
-        domain_uid: ServerId,
-        team_uid: ServerId,
     },
     SendEmailInvites {
         team_uid: ServerId,
@@ -332,8 +321,6 @@ impl TeamsPageAction {
                 | DeletePendingEmailInvitation { .. }
                 | RemoveUserFromTeam { .. }
                 | RemoveUserFromWorkspace { .. }
-                | AddDomainRestrictions { .. }
-                | DeleteDomainRestriction { .. }
                 | SendEmailInvites { .. }
                 | GenerateUpgradeLink { .. }
                 | GenerateStripeBillingPortalLink { .. }
@@ -360,8 +347,6 @@ impl From<&TeamsPageAction> for LoginGatedFeature {
             DeletePendingEmailInvitation { .. } => "Delete Pending Email Invitation",
             RemoveUserFromTeam { .. } => "Remove User From Team",
             RemoveUserFromWorkspace { .. } => "Remove User From Workspace",
-            AddDomainRestrictions { .. } => "Add Domain Restrictions",
-            DeleteDomainRestriction { .. } => "Delete Domain Restriction",
             SendEmailInvites { .. } => "Send Email Invites",
             GenerateUpgradeLink { .. } => "Generate Upgrade Link",
             GenerateStripeBillingPortalLink { .. } => "Generate Stripe Billing Portal Link",
@@ -383,10 +368,6 @@ impl TryFrom<&TeamsPageAction> for TelemetryEvent {
     type Error = anyhow::Error;
     fn try_from(action: &TeamsPageAction) -> Result<Self, Self::Error> {
         match action {
-            TeamsPageAction::CopyLink(_) => Ok(TelemetryEvent::TeamLinkCopied),
-            TeamsPageAction::ChangeInviteViewOption(option) => {
-                Ok(TelemetryEvent::ChangedInviteViewOption(*option))
-            }
             TeamsPageAction::SendEmailInvites { .. } => Ok(TelemetryEvent::SendEmailInvites),
             // Some Team events are logged from the server so we do not want to log
             // them from the client as well. For more details see:
@@ -413,13 +394,9 @@ pub enum TeamsPageViewEvent {
 
 #[derive(Default)]
 struct TeamsWidgetMouseHandles {
-    copy_link_button: MouseStateHandle,
     send_email_invites_button: MouseStateHandle,
     leave_team_button: MouseStateHandle,
     create_team_button: MouseStateHandle,
-    approve_domains_button: MouseStateHandle,
-    reset_invite_links_button: MouseStateHandle,
-    invite_by_link_toggle_state: SwitchStateHandle,
     upgrade_link: MouseStateHandle,
     stripe_billing_portal_link: MouseStateHandle,
     manage_plan_link: MouseStateHandle,
@@ -430,41 +407,9 @@ struct TeamsWidgetMouseHandles {
     grow_team_warning_cta_button: MouseStateHandle,
     team_members_count_tooltip: MouseStateHandle,
     outgrow_upgrade_link: MouseStateHandle,
-    workspace_admin_panel_link: HighlightedHyperlink,
     browse_teams_button: MouseStateHandle,
     switch_team_button: MouseStateHandle,
     discovery_back_button: MouseStateHandle,
-}
-
-/// TeamsInviteOption is whether the user is looking at invite-by-link or invite-by-email.
-#[derive(Clone, PartialEq, Eq, Debug, Default, Copy, Serialize, Deserialize)]
-pub enum TeamsInviteOption {
-    #[default]
-    Link,
-    Email,
-}
-
-impl std::fmt::Display for TeamsInviteOption {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                TeamsInviteOption::Link => "Link",
-                TeamsInviteOption::Email => "Email",
-            },
-        )
-    }
-}
-
-impl Tabs for TeamsInviteOption {
-    fn action_on_click(&self, selection: TeamsInviteOption) -> TeamsPageAction {
-        TeamsPageAction::ChangeInviteViewOption(selection)
-    }
-
-    fn label(&self, _team: &Team, _cloud_model: &CloudModel) -> String {
-        self.tab_name()
-    }
 }
 
 /// What's blocking the team from growing right now. Resolved by
@@ -531,7 +476,7 @@ struct ItemMouseStates {
     disabled_tooltip: MouseStateHandle,
 }
 
-/// An item (team member, pending email invite, or domain) consists of its text, and actions associated with it.
+/// An item (team member or pending email invite) consists of its text, and actions associated with it.
 #[derive(Clone)]
 pub struct Item {
     text: String,
@@ -652,12 +597,6 @@ enum DiscoveryJoinTarget {
         team_uid: Option<ServerId>,
     },
 }
-#[derive(Copy, Clone)]
-struct TeamInvitationPermissions {
-    has_admin_permissions: bool,
-    is_workspace_admin: bool,
-}
-
 impl DiscoverableTeamState {
     pub fn new(team: DiscoverableTeam) -> Self {
         Self {
@@ -690,8 +629,6 @@ pub struct TeamsPageView {
     page: PageType<Self>,
     auth_state: Arc<AuthState>,
     create_team_editor: ViewHandle<EditorView>,
-    approve_domains_block_editor: ViewHandle<WordBlockEditorView>,
-    approve_domains_block_editor_state: ChipEditorState,
     email_invites_block_editor: ViewHandle<WordBlockEditorView>,
     email_invites_block_editor_state: ChipEditorState,
     // Note that rather than storing just the current workspace, we're storing the entire
@@ -700,9 +637,7 @@ pub struct TeamsPageView {
     ai_request_usage_model: ModelHandle<AIRequestUsageModel>,
     pricing_info_model: ModelHandle<PricingInfoModel>,
     cloud_model: ModelHandle<CloudModel>,
-    invite_view: TeamsInviteOption,
     team_members_mouse_states: Vec<ItemMouseStates>,
-    team_approved_domains_mouse_states: Vec<ItemMouseStates>,
     team_action_confirmation_dialog: ViewHandle<CloudActionConfirmationDialog>,
     show_team_action_confirmation_dialog: bool,
     pending_team_action_confirmation: Option<TeamActionConfirmationTarget>,
@@ -747,7 +682,6 @@ impl TypedActionView for TeamsPageView {
         }
 
         match action {
-            TeamsPageAction::CopyLink(link) => self.copy_invite_link(link, ctx),
             TeamsPageAction::LeaveTeam => self.leave_team(ctx),
             TeamsPageAction::CreateTeam => self.create_team(ctx),
             TeamsPageAction::RemoveUserFromTeam {
@@ -787,9 +721,6 @@ impl TypedActionView for TeamsPageView {
                     },
                     ctx,
                 );
-            }
-            TeamsPageAction::ChangeInviteViewOption(view_option) => {
-                self.change_invite_view_option(view_option, ctx);
             }
             TeamsPageAction::SendEmailInvites { team_uid } => {
                 self.send_email_invites(*team_uid, ctx);
@@ -831,18 +762,6 @@ impl TypedActionView for TeamsPageView {
                     ctx,
                 );
             }
-            TeamsPageAction::ToggleIsInviteLinkEnabled {
-                team_uid,
-                current_state,
-            } => {
-                let new_value = !current_state;
-                self.set_is_invite_link_enabled(*team_uid, new_value, ctx);
-                ctx.notify();
-            }
-            TeamsPageAction::ResetInviteLinks { team_uid } => {
-                self.reset_invite_links(*team_uid, ctx);
-                ctx.notify();
-            }
             TeamsPageAction::DeletePendingEmailInvitation {
                 team_uid,
                 invitee_email,
@@ -850,13 +769,6 @@ impl TypedActionView for TeamsPageView {
                 self.delete_team_invite(*team_uid, invitee_email.clone(), ctx);
                 ctx.notify();
             }
-            TeamsPageAction::AddDomainRestrictions { team_uid } => {
-                self.add_domain_restrictions(*team_uid, ctx)
-            }
-            TeamsPageAction::DeleteDomainRestriction {
-                domain_uid,
-                team_uid,
-            } => self.delete_domain_restriction(*team_uid, *domain_uid, ctx),
             TeamsPageAction::GenerateUpgradeLink { team_uid } => {
                 self.generate_upgrade_link(*team_uid, ctx)
             }
@@ -982,7 +894,6 @@ impl TeamsPageView {
         let user_workspaces = UserWorkspaces::handle(ctx);
         ctx.observe(&user_workspaces, |me, _, ctx| {
             me.update_team_members_state(ctx);
-            me.update_approved_domains_state(ctx);
         });
         ctx.subscribe_to_model(&user_workspaces, |me, _handle, event, ctx| {
             me.handle_model_event(event, ctx);
@@ -998,7 +909,6 @@ impl TeamsPageView {
         let cloud_model = CloudModel::handle(ctx);
         ctx.observe(&cloud_model, |me, _, ctx| {
             me.update_team_members_state(ctx);
-            me.update_approved_domains_state(ctx);
         });
 
         let pricing_info_model = PricingInfoModel::handle(ctx);
@@ -1012,6 +922,7 @@ impl TeamsPageView {
             ctx,
         );
 
+<<<<<<< ours
         let approve_domains_block_editor = ctx.add_typed_action_view(|ctx| {
             WordBlockEditorView::new(
                 ctx,
@@ -1026,6 +937,8 @@ impl TeamsPageView {
             me.handle_approve_domains_block_editor_event(event, ctx);
         });
 
+=======
+>>>>>>> theirs
         let email_invites_block_editor = ctx.add_typed_action_view(|ctx| {
             WordBlockEditorView::new(
                 ctx,
@@ -1050,15 +963,6 @@ impl TeamsPageView {
                 .map(|_| ItemMouseStates::default())
                 .collect()
         });
-
-        let team_approved_domains_mouse_states =
-            current_user_team.map_or_else(Vec::new, |user_team| {
-                user_team
-                    .invite_link_domain_restrictions
-                    .iter()
-                    .map(|_| ItemMouseStates::default())
-                    .collect()
-            });
 
         let team_name = current_user_team
             .map_or_else(|| "", |team| &team.name)
@@ -1172,12 +1076,6 @@ impl TeamsPageView {
             page,
             auth_state: AuthStateProvider::as_ref(ctx).get().clone(),
             create_team_editor,
-            approve_domains_block_editor,
-            approve_domains_block_editor_state: ChipEditorState {
-                is_valid: false,
-                is_empty: true,
-                num_chips: 0,
-            },
             email_invites_block_editor,
             email_invites_block_editor_state: ChipEditorState {
                 is_valid: false,
@@ -1188,9 +1086,7 @@ impl TeamsPageView {
             ai_request_usage_model: AIRequestUsageModel::handle(ctx),
             pricing_info_model,
             cloud_model,
-            invite_view: TeamsInviteOption::default(),
             team_members_mouse_states,
-            team_approved_domains_mouse_states,
             clipped_scroll_state: Default::default(),
             team_action_confirmation_dialog,
             show_team_action_confirmation_dialog: false,
@@ -1274,7 +1170,6 @@ impl TeamsPageView {
             }
             UserWorkspacesEvent::TeamsChanged => {
                 self.update_team_members_state(ctx);
-                self.update_approved_domains_state(ctx);
                 self.update_open_team_states(ctx);
                 self.sync_discovery_options_with_team_membership(ctx);
 
@@ -1289,6 +1184,7 @@ impl TeamsPageView {
                 // A workspace selection change always emits `TeamsChanged` too,
                 // which already refreshes this page.
             }
+<<<<<<< ours
             UserWorkspacesEvent::ToggleInviteLinksSuccess => {
                 self.show_success(
                     warp_i18n::t!("settings-teams-toast-toggled-invite-links"),
@@ -1317,6 +1213,8 @@ impl TeamsPageView {
                     ctx,
                 );
             }
+=======
+>>>>>>> theirs
             UserWorkspacesEvent::DeleteTeamInvite => {
                 self.update_team_members_state(ctx);
                 self.show_success(warp_i18n::t!("settings-teams-toast-deleted-invite"), ctx);
@@ -1328,6 +1226,7 @@ impl TeamsPageView {
                     ctx,
                 );
             }
+<<<<<<< ours
             UserWorkspacesEvent::AddDomainRestrictionsSuccess => {
                 self.approve_domains_block_editor
                     .update(ctx, |editor, ctx| {
@@ -1348,6 +1247,8 @@ impl TeamsPageView {
                 Some(err),
                 ctx,
             ),
+=======
+>>>>>>> theirs
             UserWorkspacesEvent::GenerateUpgradeLink(upgrade_link) => {
                 ctx.open_url(upgrade_link);
             }
@@ -1881,27 +1782,6 @@ impl TeamsPageView {
         ctx.notify();
     }
 
-    fn handle_approve_domains_block_editor_event(
-        &mut self,
-        event: &WordBlockEditorViewEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        match event {
-            WordBlockEditorViewEvent::WordListValidityChanged => {
-                let editor = self.approve_domains_block_editor.as_ref(ctx);
-                self.approve_domains_block_editor_state.is_empty =
-                    editor.get_list_of_words(ctx).is_empty();
-                self.approve_domains_block_editor_state.is_valid =
-                    editor.get_list_of_invalid_words(ctx).is_empty()
-                        && !self.approve_domains_block_editor_state.is_empty;
-                self.approve_domains_block_editor_state.num_chips = editor.num_chips();
-                ctx.notify();
-            }
-            WordBlockEditorViewEvent::Enter | WordBlockEditorViewEvent::Navigate(_) => (),
-            WordBlockEditorViewEvent::Escape => ctx.focus_self(),
-        }
-    }
-
     fn handle_email_invites_block_editor_event(
         &mut self,
         event: &WordBlockEditorViewEvent,
@@ -1921,51 +1801,6 @@ impl TeamsPageView {
             WordBlockEditorViewEvent::Enter | WordBlockEditorViewEvent::Navigate(_) => (),
             WordBlockEditorViewEvent::Escape => ctx.focus_self(),
         }
-    }
-
-    fn update_approved_domains_state(&mut self, ctx: &mut ViewContext<Self>) {
-        self.update_approved_domains_mouse_state_handles(ctx);
-        self.update_domains_validator(ctx);
-    }
-
-    fn update_approved_domains_mouse_state_handles(&mut self, ctx: &mut ViewContext<Self>) {
-        if let Some(team) = self.user_workspaces.as_ref(ctx).team_for_view(ctx) {
-            self.team_approved_domains_mouse_states = team
-                .invite_link_domain_restrictions
-                .iter()
-                .map(|_| ItemMouseStates::default())
-                .collect();
-        }
-        ctx.notify();
-    }
-
-    // Updates the validator used by `approve_domains_block_editor` to determine what color
-    // to use when rendering the different word chips on the editor.
-    fn update_domains_validator(&mut self, ctx: &mut ViewContext<Self>) {
-        let current_domain_restrictions =
-            if let Some(team) = self.user_workspaces.as_ref(ctx).team_for_view(ctx) {
-                team.invite_link_domain_restrictions
-                    .iter()
-                    .map(|domain_restriction| domain_restriction.domain.clone())
-                    .collect()
-            } else {
-                Vec::new()
-            };
-        self.approve_domains_block_editor
-            .update(ctx, |editor, ctx| {
-                editor.with_validator(
-                    ctx,
-                    Box::new(move |word| {
-                        // word chip is a valid domain restriction if it's parsable AND it isn't already an existing domain restriction
-                        let lowercase_word = word.to_ascii_lowercase();
-                        Self::is_valid_domain(&lowercase_word)
-                            && !current_domain_restrictions
-                                .iter()
-                                .any(|s| s == &lowercase_word)
-                    }),
-                );
-                ctx.notify();
-            });
     }
 
     fn join_workspace_from_discovery(
@@ -2100,6 +1935,7 @@ impl TeamsPageView {
         }
     }
 
+<<<<<<< ours
     fn change_invite_view_option(
         &mut self,
         view_option: &TeamsInviteOption,
@@ -2119,6 +1955,8 @@ impl TeamsPageView {
         );
     }
 
+=======
+>>>>>>> theirs
     fn remove_user_from_team(
         &mut self,
         user_uid: UserUid,
@@ -2192,57 +2030,6 @@ impl TeamsPageView {
             });
     }
 
-    fn is_valid_domain(domain: &str) -> bool {
-        DOMAIN_NAME_REGEX.is_match(domain)
-    }
-
-    fn add_domain_restrictions(&mut self, team_uid: ServerId, ctx: &mut ViewContext<Self>) {
-        let editor = self.approve_domains_block_editor.as_ref(ctx);
-
-        // Verify no invalid domains before continuing
-        let invalid_domains = editor.get_list_of_invalid_words(ctx);
-        if !invalid_domains.is_empty() {
-            let error = format!("Invalid domains: {}", invalid_domains.len());
-            self.show_error(error, None, ctx);
-            return;
-        }
-
-        // Don't do anything if list of domains is empty
-        let domains = editor.get_list_of_words(ctx);
-        if domains.is_empty() {
-            return;
-        }
-
-        // Lowercase and deduplicate domains
-        let unique_domains: Vec<String> = domains
-            .into_iter()
-            .map(|word| word.to_ascii_lowercase())
-            .collect::<HashSet<String>>()
-            .into_iter()
-            .collect();
-
-        self.show_success(
-            format!("Domain restrictions added: {}", unique_domains.len()),
-            ctx,
-        );
-        self.user_workspaces
-            .update(ctx, move |user_workspaces, ctx| {
-                user_workspaces.add_invite_link_domain_restrictions(team_uid, unique_domains, ctx);
-            });
-    }
-
-    fn delete_domain_restriction(
-        &mut self,
-        team_uid: ServerId,
-        domain_uid: ServerId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.user_workspaces
-            .update(ctx, move |user_workspaces, ctx| {
-                user_workspaces.delete_invite_link_domain_restriction(team_uid, domain_uid, ctx);
-            });
-    }
-
     fn send_email_invites(&mut self, team_uid: ServerId, ctx: &mut ViewContext<Self>) {
         let editor = self.email_invites_block_editor.as_ref(ctx);
 
@@ -2281,25 +2068,6 @@ impl TeamsPageView {
             .update(ctx, move |user_workspaces, ctx| {
                 user_workspaces.send_email_invites(team_uid, unique_emails, ctx);
             })
-    }
-
-    fn set_is_invite_link_enabled(
-        &mut self,
-        team_uid: ServerId,
-        new_value: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.user_workspaces
-            .update(ctx, move |user_workspaces, ctx| {
-                user_workspaces.set_is_invite_link_enabled(team_uid, new_value, ctx);
-            });
-    }
-
-    fn reset_invite_links(&mut self, team_uid: ServerId, ctx: &mut ViewContext<Self>) {
-        self.user_workspaces
-            .update(ctx, move |user_workspaces, ctx| {
-                user_workspaces.reset_invite_links(team_uid, ctx);
-            });
     }
 
     fn set_team_discoverability(
@@ -2448,9 +2216,6 @@ impl TeamsPageView {
         let workspaces: &UserWorkspaces = self.user_workspaces.as_ref(ctx);
 
         match workspaces.team_for_view(ctx) {
-            Some(team) if team.invite_link.is_some() => {
-                ctx.focus(&self.approve_domains_block_editor);
-            }
             Some(_) => ctx.focus(&self.email_invites_block_editor),
             None => {
                 if self.renders_create_team_ui(ctx) {
@@ -2641,7 +2406,6 @@ impl SettingsPageMeta for TeamsPageView {
                 .update(ctx, |manager, ctx| manager.refresh_workspace_metadata(ctx)),
         );
         self.update_team_members_state(ctx);
-        self.update_approved_domains_state(ctx);
     }
 
     fn should_render(&self, _ctx: &AppContext) -> bool {
@@ -2910,11 +2674,11 @@ impl TeamsWidget {
                 .with_centered_text_label(cta_label.to_owned())
                 .with_hovered_styles(UiComponentStyles {
                     background: Some(
-                        themes::theme::Fill::from(error_color)
+                        warp_core::ui::theme::Fill::from(error_color)
                             .with_opacity(20)
                             .into(),
                     ),
-                    border_color: Some(themes::theme::Fill::from(error_color).into()),
+                    border_color: Some(warp_core::ui::theme::Fill::from(error_color).into()),
                     ..Default::default()
                 })
                 .build()
@@ -2926,8 +2690,8 @@ impl TeamsWidget {
         }
 
         let error_color = theme.ui_error_color();
-        let background_fill = themes::theme::Fill::from(error_color).with_opacity(10);
-        let border_fill = themes::theme::Fill::from(error_color);
+        let background_fill = warp_core::ui::theme::Fill::from(error_color).with_opacity(10);
+        let border_fill = warp_core::ui::theme::Fill::from(error_color);
         Container::new(content_row.finish())
             .with_vertical_padding(12.)
             .with_horizontal_padding(horizontal_padding)
@@ -3077,13 +2841,10 @@ impl TeamsWidget {
                 .finish(),
         );
 
-        // 3) Team invitation flows (invite link / email invites / discovery)
+        // 3) Team invitation flows (email invites / discovery)
         main_content.add_child(self.render_team_invitation_section(
             team_metadata,
-            TeamInvitationPermissions {
-                has_admin_permissions,
-                is_workspace_admin: use_workspace_admin_panel,
-            },
+            has_admin_permissions,
             view,
             appearance,
             chip_editor_style,
@@ -3298,7 +3059,7 @@ impl TeamsWidget {
                     Container::new(self.render_delinquency_badge(
                         appearance,
                         "PAST DUE".into(),
-                        themes::theme::Fill::from(*PAST_DUE_BADGE_COLOR).into(),
+                        warp_core::ui::theme::Fill::from(*PAST_DUE_BADGE_COLOR).into(),
                     ))
                     .with_margin_left(8.)
                     .finish(),
@@ -3309,7 +3070,7 @@ impl TeamsWidget {
                     Container::new(self.render_delinquency_badge(
                         appearance,
                         "UNPAID".into(),
-                        themes::theme::Fill::from(*UNPAID_BADGE_COLOR).into(),
+                        warp_core::ui::theme::Fill::from(*UNPAID_BADGE_COLOR).into(),
                     ))
                     .with_margin_left(8.)
                     .finish(),
@@ -3595,7 +3356,7 @@ impl TeamsWidget {
     fn render_team_invitation_section(
         &self,
         team_metadata: &Team,
-        permissions: TeamInvitationPermissions,
+        has_admin_permissions: bool,
         view: &TeamsPageView,
         appearance: &Appearance,
         chip_editor_style: UiComponentStyles,
@@ -3604,7 +3365,6 @@ impl TeamsWidget {
         let mut invitation_section = Flex::column();
 
         let user_workspaces = UserWorkspaces::as_ref(app);
-        let is_invite_link_enabled = team_metadata.invite_link.is_some();
         let is_discoverable = user_workspaces.is_discoverable();
 
         // "team is full" or "billing issue" or some other alert thats restricting you from adding team members
@@ -3614,13 +3374,14 @@ impl TeamsWidget {
             let alert = self.render_grow_team_warning_alert(
                 team_metadata,
                 warning,
-                permissions.has_admin_permissions,
+                has_admin_permissions,
                 pricing_info_model,
                 appearance,
             );
             invitation_section.add_child(Container::new(alert).with_padding_bottom(24.).finish());
         }
 
+<<<<<<< ours
         invitation_section.add_child(
             Container::new(self.render_subsection_header(
                 warp_i18n::t!("settings-teams-subsection-invite-team-members"),
@@ -3630,36 +3391,20 @@ impl TeamsWidget {
             .finish(),
         );
 
+=======
+>>>>>>> theirs
         if team_metadata.billing_metadata.is_on_stripe_paid_plan() {
             let pricing_alert = self.render_team_member_cost_info(
                 team_metadata,
                 pricing_info_model,
                 appearance,
-                permissions.has_admin_permissions,
+                has_admin_permissions,
             );
             invitation_section.add_child(
                 Container::new(pricing_alert)
                     .with_padding_bottom(24.)
                     .finish(),
             );
-        }
-
-        // Invite by link section
-        // Only show invite-by-link if user is admin (so they can see the
-        // toggle, or why it's unavailable for a Private/Hidden team) OR if
-        // invite links are actually usable (enabled on a team whose
-        // visibility supports them).
-        if permissions.has_admin_permissions
-            || (team_metadata.visibility.supports_invite_link() && is_invite_link_enabled)
-        {
-            invitation_section.add_child(self.render_invite_by_link_section(
-                team_metadata,
-                is_invite_link_enabled,
-                permissions,
-                view,
-                appearance,
-                chip_editor_style,
-            ));
         }
 
         // Invite by email. Disabled whenever the warning banner is showing —
@@ -3672,12 +3417,9 @@ impl TeamsWidget {
             warning.is_some(),
         ));
 
-        // By discovery — third invitation method, same hierarchical level as
-        // By link / By email. Gated on non-Enterprise, admin viewer, and the
-        // team being eligible for discovery.
         let current_user_email = view.auth_state.user_email().unwrap_or_default();
         if team_metadata.billing_metadata.customer_type != CustomerType::Enterprise
-            && permissions.has_admin_permissions
+            && has_admin_permissions
             && team_metadata.is_eligible_for_discovery
         {
             invitation_section.add_child(self.render_discoverability_toggle_section(
@@ -3691,6 +3433,7 @@ impl TeamsWidget {
         invitation_section.finish()
     }
 
+<<<<<<< ours
     fn render_invite_by_link_section(
         &self,
         team: &Team,
@@ -3844,6 +3587,8 @@ impl TeamsWidget {
         section.finish()
     }
 
+=======
+>>>>>>> theirs
     fn render_invite_by_email_section(
         &self,
         team: &Team,
@@ -3854,13 +3599,18 @@ impl TeamsWidget {
     ) -> Box<dyn Element> {
         let mut section = Flex::column();
 
-        // "By email" subsection header
         section.add_child(
+<<<<<<< ours
             Container::new(self.render_subsubsection_header(
                 warp_i18n::t!("settings-teams-subsection-by-email"),
                 appearance,
             ))
             .with_padding_top(CONTENT_SEPARATION_PADDING)
+=======
+            Container::new(
+                self.render_subsubsection_header("Invite by email".to_owned(), appearance),
+            )
+>>>>>>> theirs
             .with_padding_bottom(8.)
             .finish(),
         );
@@ -3871,9 +3621,13 @@ impl TeamsWidget {
         // the invitation section owns the explanation + recovery CTA.
         section.add_child(
             Container::new(self.render_sub_text(
+<<<<<<< ours
                 invite_by_email_expiry_instructions(),
+=======
+                INVITE_BY_EMAIL_INSTRUCTIONS.into(),
+>>>>>>> theirs
                 appearance,
-                Some(Coords::uniform(0.).right(48.)),
+                None,
             ))
             .with_padding_bottom(TEXT_FIELD_TOP_PADDING)
             .finish(),
@@ -4089,6 +3843,7 @@ impl TeamsWidget {
         )
     }
 
+<<<<<<< ours
     fn render_approved_domains_section(
         &self,
         team: &Team,
@@ -4220,6 +3975,8 @@ impl TeamsWidget {
         .finish()
     }
 
+=======
+>>>>>>> theirs
     fn render_send_email_invites_button(
         &self,
         team_uid: ServerId,
@@ -4246,7 +4003,7 @@ impl TeamsWidget {
             self.button_properties(),
             appearance,
         ))
-        .with_padding_left(COPY_LINK_LEFT_PADDING)
+        .with_padding_left(INVITE_BUTTON_LEFT_PADDING)
         .finish()
     }
 
@@ -4273,12 +4030,16 @@ impl TeamsWidget {
         current_user_email: &str,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
+<<<<<<< ours
         // Same layout as the "By link" header row: text column on the left,
         // toggle on the right.
         let header = self.render_subsubsection_header(
             warp_i18n::t!("settings-teams-subsection-by-discovery"),
             appearance,
         );
+=======
+        let header = self.render_subsubsection_header("By discovery".to_owned(), appearance);
+>>>>>>> theirs
 
         let domain = current_user_email.split('@').nth(1).unwrap_or("");
         let team_discoverability_instructions = warp_i18n::t!(
@@ -4513,9 +4274,11 @@ impl TeamsWidget {
                                 appearance,
                                 "EXPIRED".into(),
                                 appearance.theme().ui_error_color(),
-                                themes::theme::Fill::from(appearance.theme().ui_error_color())
-                                    .with_opacity(30)
-                                    .into(),
+                                warp_core::ui::theme::Fill::from(
+                                    appearance.theme().ui_error_color(),
+                                )
+                                .with_opacity(30)
+                                .into(),
                                 appearance.ui_font_size() - 1.,
                                 Weight::Normal,
                                 item.is_disabled,
@@ -4528,7 +4291,7 @@ impl TeamsWidget {
                                 appearance,
                                 "PENDING".into(),
                                 *EMAIL_INVITE_PENDING_COLOR,
-                                themes::theme::Fill::from(*EMAIL_INVITE_PENDING_COLOR)
+                                warp_core::ui::theme::Fill::from(*EMAIL_INVITE_PENDING_COLOR)
                                     .with_opacity(30)
                                     .into(),
                                 appearance.ui_font_size() - 1.,
@@ -4748,6 +4511,7 @@ impl TeamsWidget {
             .finish()
     }
 
+<<<<<<< ours
     fn render_copy_link_row(
         &self,
         team_metadata: &Team,
@@ -4834,6 +4598,8 @@ impl TeamsWidget {
             .finish()
     }
 
+=======
+>>>>>>> theirs
     fn render_sub_header(&self, text: String, appearance: &Appearance) -> Box<dyn Element> {
         Align::new(
             appearance
@@ -4879,7 +4645,6 @@ impl TeamsWidget {
     }
 
     /// Smaller in-page header used under a `render_subsection_header`
-    /// (e.g. "By link" / "By email" / "By discovery").
     fn render_subsubsection_header(
         &self,
         text: String,
@@ -5807,31 +5572,13 @@ impl SettingsWidget for TeamsWidget {
 
 #[cfg(test)]
 #[test]
-pub fn test_valid_domains() {
-    assert!(!TeamsPageView::is_valid_domain("@warp.dev"));
-    assert!(!TeamsPageView::is_valid_domain("warp,"));
-    assert!(!TeamsPageView::is_valid_domain("warpdev"));
-    assert!(!TeamsPageView::is_valid_domain(".dev"));
-    assert!(!TeamsPageView::is_valid_domain("warp..dev"));
-    assert!(!TeamsPageView::is_valid_domain(" "));
-    assert!(!TeamsPageView::is_valid_domain("warp!.dev"));
-    assert!(!TeamsPageView::is_valid_domain("warp.dev>"));
-    assert!(!TeamsPageView::is_valid_domain("warp.dev."));
-    assert!(TeamsPageView::is_valid_domain("app.warp.dev"));
-    assert!(TeamsPageView::is_valid_domain("warp0.dev0"));
-    assert!(TeamsPageView::is_valid_domain("warp.dev"));
-    assert!(TeamsPageView::is_valid_domain("miniclip.com"));
-}
-
-#[cfg(test)]
-#[test]
 pub fn test_owner_state_chip_text_contrasts_with_accent_overlay() {
-    let theme_config = themes::theme::WarpThemeConfig::new();
+    let theme_config = crate::themes::theme::WarpThemeConfig::new();
 
     for theme_kind in [
-        themes::theme::ThemeKind::CyberWave,
-        themes::theme::ThemeKind::WillowDream,
-        themes::theme::ThemeKind::SolarFlare,
+        crate::themes::theme::ThemeKind::CyberWave,
+        crate::themes::theme::ThemeKind::WillowDream,
+        crate::themes::theme::ThemeKind::SolarFlare,
     ] {
         let theme = theme_config.theme(&theme_kind);
         let chip_background = theme
@@ -5840,10 +5587,10 @@ pub fn test_owner_state_chip_text_contrasts_with_accent_overlay() {
         let text_color = owner_state_chip_text_color(&theme);
 
         assert!(
-            crate::util::color::high_enough_contrast(
+            warp_core::ui::color::contrast::high_enough_contrast(
                 text_color,
                 chip_background.into_solid(),
-                crate::util::color::MinimumAllowedContrast::Text,
+                warp_core::ui::color::contrast::MinimumAllowedContrast::Text,
             ),
             "{theme_kind} owner chip text should contrast with its accent overlay"
         );

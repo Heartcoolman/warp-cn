@@ -4,10 +4,12 @@ use std::sync::Arc;
 use dunce::canonicalize;
 use itertools::Itertools;
 use pathfinder_color::ColorU;
-use warp_core::features::FeatureFlag;
-use warp_core::ui::Icon;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::{Icon, icons};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_i18n::t;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{
     ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, DragBarSide,
@@ -25,8 +27,6 @@ use warpui::{
 };
 
 use crate::ai::agent::AgentReviewCommentBatch;
-use crate::appearance::{Appearance, AppearanceEvent};
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code_review::code_review_header::HEADER_BUTTON_PADDING;
 #[cfg(feature = "local_fs")]
 use crate::code_review::code_review_view::CodeReviewAction;
@@ -49,10 +49,14 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{ModalType, ResizableData};
 use crate::terminal::view::TerminalView;
 use crate::ui_components::buttons::icon_button_with_color;
+<<<<<<< ours
 use crate::ui_components::icons;
 use crate::util::bindings::{
     BindingDescriptionFluentExt, CustomAction, keybinding_name_to_display_string,
 };
+=======
+use crate::util::bindings::{CustomAction, keybinding_name_to_display_string};
+>>>>>>> theirs
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
 use crate::util::path::{display_name_with_host, display_path_with_host};

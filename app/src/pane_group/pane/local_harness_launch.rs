@@ -3,9 +3,12 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig, HarnessModelConfig};
 use shell_words::quote as shell_quote;
 use uuid::Uuid;
 use warp_cli::agent::{Harness, HarnessTransport};
+use warp_terminal::shell::ShellType;
 
 use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::ai::agent_sdk::driver::harness::claude_code::prepare_claude_environment_config;
@@ -14,18 +17,13 @@ use crate::ai::agent_sdk::driver::harness::{
     remove_claude_externally_managed_listener_env_vars,
 };
 use crate::ai::agent_sdk::{task_env_vars, validate_cli_installed};
-use crate::ai::ambient_agents::task::{
-    HarnessConfig, HarnessModelConfig, normalize_orchestrator_agent_name,
-};
-use crate::ai::ambient_agents::{AgentConfigSnapshot, AmbientAgentTaskId};
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::local_harness_setup::local_harness_product_disabled_message;
 use crate::server::server_api::ai::AIClient;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::cli_agent_sessions::plugin_manager::{
     CliAgentPluginManager, plugin_manager_for,
 };
-use crate::terminal::shell::ShellType;
-
 #[derive(Clone)]
 pub(super) struct PreparedLocalHarnessLaunch {
     pub command: String,
@@ -144,7 +142,7 @@ pub(super) fn local_child_task_config(
         .as_deref()
         .and_then(normalize_orchestrator_agent_name);
     match harness {
-        Harness::Oz | Harness::Pi | Harness::Unknown => None,
+        Harness::Oz | Harness::Pi | Harness::Antigravity | Harness::Unknown => None,
         Harness::Claude | Harness::OpenCode | Harness::Gemini | Harness::Codex => {
             Some(AgentConfigSnapshot {
                 name: agent_name,
@@ -219,6 +217,7 @@ pub(super) async fn prepare_local_harness_child_launch(
                 &ai::skills::parse_skills_dirs_env(),
                 false,
                 HarnessSupportSkills::Plugin,
+                None,
             )
             .map_err(|error| error.to_string())?;
             if let Some(manager) = plugin_manager_for(third_party_harness.cli_agent()) {
@@ -249,8 +248,8 @@ pub(super) async fn prepare_local_harness_child_launch(
                 .map_err(|error: AgentDriverError| error.to_string())?;
             build_local_opencode_child_command(&prompt)
         }
-        Harness::Gemini | Harness::Pi => {
-            unreachable!("normalize_local_child_harness filters out Gemini and Pi")
+        Harness::Gemini | Harness::Pi | Harness::Antigravity => {
+            unreachable!("normalize_local_child_harness filters out Gemini, Pi, and Antigravity")
         }
     };
 

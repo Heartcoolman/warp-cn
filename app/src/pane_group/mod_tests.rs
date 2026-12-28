@@ -2,9 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::StartAgentExecutionMode;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use ai::llm_id::LLMId;
 use ai::project_context::model::ProjectContextModel;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::Utc;
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
 use instant::Instant;
 use mockito::Matcher;
 use pathfinder_geometry::rect::RectF;
@@ -16,9 +21,13 @@ use repo_metadata::watcher::DirectoryWatcher;
 use session_sharing_protocol::common::SessionId;
 use shared_session::permissions_manager::SessionPermissionsManager;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
+use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
+use warp_features::FeatureFlag;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_client::HttpStatusError;
 use warp_server_client::base_client::TEAM_UID_HEADER;
 use warp_server_client::iap::IapManager;
+use warp_terminal::local_tty::spawner::PtySpawner;
 use warpui::platform::{WindowBounds, WindowStyle};
 use warpui::windowing::WindowManager;
 use warpui::windowing::state::ApplicationStage;
@@ -33,18 +42,14 @@ use super::child_agent::{
 use super::*;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::StartAgentExecutionMode;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    ServerAIConversationMetadata,
+    AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-};
+use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::history_model::CloudConversationData;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -59,7 +64,7 @@ use crate::ai::cloud_environments::CloudEnvironmentCatalog;
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::harness_availability::HarnessAvailabilityModel;
-use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+use crate::ai::llms::{AvailableLLMs, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
 use crate::ai::mcp::{FileBasedMCPManager, FileMCPWatcher};
 use crate::ai::outline::RepoOutlines;
@@ -67,10 +72,8 @@ use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::user::TEST_USER_UID;
 use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::context_chips::prompt::Prompt;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::keys::NotebookKeybindings;
@@ -81,9 +84,7 @@ use crate::resource_center::TipsCompleted;
 use crate::search::files::model::FileSearchModel;
 use crate::server::cloud_objects::listener::Listener;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::sync_queue::SyncQueue;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
@@ -96,7 +97,7 @@ use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::history::History;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::terminal::local_tty::TerminalManager;
-use crate::terminal::local_tty::spawner::PtySpawner;
+use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
 use crate::terminal::resizable_data::ResizableData;
 use crate::terminal::shared_session::{
@@ -324,7 +325,7 @@ fn restored_local_child_subtree_setup_failure() {
         let reported = Arc::new(AtomicBool::new(false));
         client.expect_update_agent_task().times(1).returning({
             let reported = reported.clone();
-            move |_, state, _, _, status, _, _| {
+            move |_, state, _, _, _, status, _, _| {
                 assert_eq!(state, Some(warp_graphql::ai::AgentTaskState::Error));
                 assert!(status.is_some());
                 reported.store(true, Ordering::SeqCst);
@@ -806,7 +807,7 @@ fn initialize_app_with_streamer(
     app.add_singleton_model(|_| History::new(vec![]));
     app.add_singleton_model(|_| GitHubAuthNotifier::new());
     app.add_singleton_model(AgentConversationsModel::new);
-    app.add_singleton_model(remote_server::manager::RemoteServerManager::new);
+    app.add_singleton_model(::remote_server::manager::RemoteServerManager::new);
 }
 
 struct MockOptions {
@@ -4720,6 +4721,106 @@ fn test_undo_close_keeps_a_file_pane_watching_its_file() {
                 "a permanently discarded pane should release its file"
             );
         });
+    });
+}
+
+struct PaneGroupExitObserver {
+    exited: bool,
+}
+
+impl Entity for PaneGroupExitObserver {
+    type Event = ();
+}
+
+fn setup_bootstrapped_terminal_pane_group(
+    app: &mut App,
+    mode: ExecutionMode,
+) -> (
+    ViewHandle<PaneGroup>,
+    PaneId,
+    ViewHandle<TerminalView>,
+    ModelHandle<PaneGroupExitObserver>,
+) {
+    initialize_app(app);
+    #[cfg(not(target_family = "wasm"))]
+    app.add_singleton_model(crate::system::SystemInfo::new);
+    let execution_mode = app.add_model(|ctx| AppExecutionMode::new(mode, false, ctx));
+    AppExecutionMode::handle(app).update(app, |current, ctx| {
+        *current = execution_mode.as_ref(ctx).clone();
+    });
+
+    let pane_group = mock_pane_group(app, Default::default());
+    let exit_observer = app.add_model(|ctx| {
+        ctx.subscribe_to_view(
+            &pane_group,
+            |observer: &mut PaneGroupExitObserver, _, event, _| {
+                if matches!(event, Event::Exited { .. }) {
+                    observer.exited = true;
+                }
+            },
+        );
+        PaneGroupExitObserver { exited: false }
+    });
+
+    let (pane_id, terminal_view) = pane_group.read(app, |panes, ctx| {
+        let pane_id = get_newly_created_pane_id(panes, &[]);
+        let terminal_view = panes
+            .terminal_view_from_pane_id(pane_id, ctx)
+            .expect("newly created pane should be a terminal");
+        (pane_id, terminal_view)
+    });
+
+    terminal_view.update(app, |terminal, ctx| {
+        let session_info = SessionInfo::new_for_test();
+        terminal.sessions_model().update(ctx, |sessions, ctx| {
+            sessions.initialize_bootstrapped_session(
+                session_info,
+                String::new(),
+                vec![],
+                None,
+                ctx,
+            );
+        });
+    });
+    terminal_view.read(app, |terminal, _| {
+        assert!(
+            terminal.is_login_shell_bootstrapped(),
+            "terminal view should be bootstrapped before emitting Event::Exited"
+        );
+    });
+
+    (pane_group, pane_id, terminal_view, exit_observer)
+}
+
+#[test]
+fn autonomous_mode_keeps_bootstrapped_terminal_pane_open_on_shell_exit() {
+    App::test((), |mut app| async move {
+        let (pane_group, pane_id, terminal_view, exit_observer) =
+            setup_bootstrapped_terminal_pane_group(&mut app, ExecutionMode::Sdk);
+
+        terminal_view.update(&mut app, |_, ctx| {
+            ctx.emit(crate::terminal::view::Event::Exited);
+        });
+
+        pane_group.read(&app, |panes, ctx| {
+            assert_eq!(panes.pane_count(), 1);
+            assert!(panes.terminal_view_from_pane_id(pane_id, ctx).is_some());
+        });
+        assert!(!exit_observer.read(&app, |observer, _| observer.exited));
+    });
+}
+
+#[test]
+fn app_mode_closes_bootstrapped_terminal_pane_on_shell_exit() {
+    App::test((), |mut app| async move {
+        let (_pane_group, _pane_id, terminal_view, exit_observer) =
+            setup_bootstrapped_terminal_pane_group(&mut app, ExecutionMode::App);
+
+        terminal_view.update(&mut app, |_, ctx| {
+            ctx.emit(crate::terminal::view::Event::Exited);
+        });
+
+        assert!(exit_observer.read(&app, |observer, _| observer.exited));
     });
 }
 

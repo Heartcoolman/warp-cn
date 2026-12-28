@@ -6,13 +6,13 @@
 
 use pathfinder_color::ColorU;
 use warp_cli::agent::Harness;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill as WarpThemeFill, WarpTheme};
 
 use crate::ai::agent::conversation::AIAgentHarness;
 use crate::ai::blocklist::CLAUDE_ORANGE;
 use crate::terminal::cli_agent::{GEMINI_BLUE, OPENAI_COLOR, OPENCODE_COLOR};
-use crate::ui_components::icons::Icon;
 
 /// User-visible display name for a [`Harness`].
 pub fn display_name(harness: Harness) -> &'static str {
@@ -23,6 +23,7 @@ pub fn display_name(harness: Harness) -> &'static str {
         Harness::Gemini => "Gemini CLI",
         Harness::Pi => "Pi",
         Harness::Codex => "Codex",
+        Harness::Antigravity => "Antigravity",
         Harness::Unknown => "Unknown",
     }
 }
@@ -36,6 +37,7 @@ pub fn icon_for(harness: Harness) -> Icon {
         Harness::Gemini => Icon::GeminiLogo,
         Harness::Codex => Icon::OpenAILogo,
         Harness::Pi => Icon::Agent,
+        Harness::Antigravity => Icon::AntigravityLogo,
         Harness::Unknown => Icon::HelpCircle,
     }
 }
@@ -49,7 +51,7 @@ pub fn brand_color(harness: Harness) -> Option<ColorU> {
         Harness::OpenCode => None,
         Harness::Gemini => Some(GEMINI_BLUE),
         Harness::Codex => Some(OPENAI_COLOR),
-        Harness::Pi | Harness::Unknown => None,
+        Harness::Pi | Harness::Antigravity | Harness::Unknown => None,
     }
 }
 
@@ -62,7 +64,9 @@ pub fn circle_background(harness: Harness, theme: &WarpTheme) -> WarpThemeFill {
         Harness::Codex => WarpThemeFill::Solid(OPENAI_COLOR),
         Harness::Gemini => WarpThemeFill::Solid(GEMINI_BLUE),
         Harness::OpenCode => WarpThemeFill::Solid(OPENCODE_COLOR),
-        Harness::Pi | Harness::Unknown => internal_colors::fg_overlay_2(theme),
+        Harness::Pi | Harness::Antigravity | Harness::Unknown => {
+            internal_colors::fg_overlay_2(theme)
+        }
     }
 }
 
@@ -73,7 +77,7 @@ pub fn icon_fill_on_circle(harness: Harness, theme: &WarpTheme) -> WarpThemeFill
         Harness::Claude | Harness::Codex | Harness::Gemini | Harness::OpenCode => {
             WarpThemeFill::Solid(ColorU::white())
         }
-        Harness::Pi | Harness::Unknown => {
+        Harness::Pi | Harness::Antigravity | Harness::Unknown => {
             theme.main_text_color(internal_colors::fg_overlay_2(theme))
         }
     }
@@ -88,6 +92,7 @@ impl From<AIAgentHarness> for Harness {
             AIAgentHarness::ClaudeCode => Harness::Claude,
             AIAgentHarness::Gemini => Harness::Gemini,
             AIAgentHarness::Pi => Harness::Pi,
+            AIAgentHarness::Antigravity => Harness::Antigravity,
             AIAgentHarness::Codex => Harness::Codex,
             AIAgentHarness::Unknown => Harness::Unknown,
         }

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::convert::ConvertToAPITypeError;
 use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
@@ -9,9 +10,9 @@ use warp_multi_agent_api as api;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    BaseUserQuery, DriveObjectPayload, MCPContext, PassiveSuggestionResultType,
-    PassiveSuggestionTrigger, RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
+    DriveObjectPayload, MCPContext, PassiveSuggestionResultType, PassiveSuggestionTrigger,
+    RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
 };
 use crate::ai::block_context::BlockContext;
 
@@ -745,6 +746,7 @@ impl TryFrom<AIAgentActionResult> for api::request::input::user_inputs::user_inp
             AIAgentActionResultType::StartRecording(start_recording_result) => {
                 Some(start_recording_result.try_into()?)
             }
+            AIAgentActionResultType::Narrate(result) => Some(result.try_into()?),
             AIAgentActionResultType::StopRecording(stop_recording_result) => {
                 Some(stop_recording_result.try_into()?)
             }
@@ -908,16 +910,7 @@ fn convert_context(context: &[AIAgentContext]) -> api::InputContext {
             }
             AIAgentContext::Skills { skills } => {
                 api_context.updated_skills_context = Some(api::input_context::SkillsContext {
-                    available_skills: skills
-                        .into_iter()
-                        .map(|skill| api::SkillDescriptor {
-                            skill_reference: Some(skill.reference.into()),
-                            name: skill.name,
-                            description: skill.description,
-                            provider: Some(skill.provider.into()),
-                            scope: Some(skill.scope.into()),
-                        })
-                        .collect(),
+                    available_skills: skills.into_iter().map(Into::into).collect(),
                 });
             }
         }

@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
 use warp_cli::agent::{Harness, HarnessTransport};
@@ -19,8 +21,12 @@ use warp_cli::{
 };
 use warp_core::channel::ChannelState;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
+use warp_util::path::resolve_executable;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 use super::terminal::{CommandHandle, TerminalDriver};
 use super::{
     AgentDriver, AgentDriverError, HarnessSetupStage,
@@ -31,18 +37,15 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::attachment_utils::DownloadedAttachment;
-use crate::ai::mcp::JSONMCPServer;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
-use crate::terminal::model::block::{BlockId, SerializedBlock};
-use crate::util::path::resolve_executable;
+use crate::terminal::model::block::SerializedBlock;
 
 pub(crate) mod acp;
+mod antigravity;
 pub(crate) mod claude_code;
 pub(crate) mod claude_transcript;
 mod claude_usage;
@@ -127,7 +130,20 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
     conversation_id: &ServerConversationToken,
     client: Arc<dyn HarnessSupportClient>,
 ) -> Result<E, AgentDriverError> {
-    let bytes = client.fetch_transcript().await.map_err(|err| {
+    let bytes = fetch_transcript_bytes(harness_label, conversation_id, client).await?;
+    serde_json::from_slice(&bytes).map_err(|err| {
+        AgentDriverError::ConversationLoadFailed(format!(
+            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
+        ))
+    })
+}
+
+pub(super) async fn fetch_transcript_bytes(
+    harness_label: &str,
+    conversation_id: &ServerConversationToken,
+    client: Arc<dyn HarnessSupportClient>,
+) -> Result<bytes::Bytes, AgentDriverError> {
+    client.fetch_transcript().await.map_err(|err| {
         // A 404 from the server maps to "no stored transcript" so the CLI can tell
         // the user the prior run never saved state.
         let message = format!("{err:#}").to_lowercase();
@@ -139,11 +155,6 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
         } else {
             AgentDriverError::ConversationLoadFailed(format!("{err:#}"))
         }
-    })?;
-    serde_json::from_slice(&bytes).map_err(|err| {
-        AgentDriverError::ConversationLoadFailed(format!(
-            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
-        ))
     })
 }
 
@@ -181,6 +192,9 @@ pub(crate) struct HarnessMcpSettings {
     /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
     /// runs pass it per invocation instead.
     pub(crate) run_scoped: bool,
+    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
+    /// servers on demand hold one connection to it for the whole run instead.
+    pub(crate) stateful: bool,
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.
@@ -189,6 +203,16 @@ pub(crate) struct HarnessMcpSettings {
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 pub(crate) trait ThirdPartyHarness: Send + Sync {
+    /// Translates a gateway into this harness's model and environment.
+    fn gateway_config(
+        &self,
+        _gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Harness does not support gateway configuration"
+        )))
+    }
+
     /// Returns the [`Harness`] variant this implementation corresponds to.
     fn harness(&self) -> Harness;
 
@@ -318,6 +342,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -325,6 +350,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError>;
 }
 
@@ -376,7 +402,7 @@ impl fmt::Debug for HarnessKind {
 /// a CLI agent block in the terminal.
 pub(crate) fn renders_natively(harness: Harness, transport: HarnessTransport) -> bool {
     match (harness, transport) {
-        (Harness::Oz | Harness::Pi, _) => true,
+        (Harness::Oz | Harness::Pi | Harness::Antigravity, _) => true,
         (
             Harness::Claude
             | Harness::Codex
@@ -402,7 +428,7 @@ pub(crate) fn renders_natively(harness: Harness, transport: HarnessTransport) ->
 /// transport at all, so it is `None` too; [`harness_kind`] never consults the option for it.
 pub(crate) fn fixed_transport(harness: Harness) -> Option<HarnessTransport> {
     match harness {
-        Harness::Pi => Some(HarnessTransport::Acp),
+        Harness::Pi | Harness::Antigravity => Some(HarnessTransport::Acp),
         Harness::Oz
         | Harness::Claude
         | Harness::Codex
@@ -432,7 +458,7 @@ pub(crate) fn harness_kind(
             Harness::Codex => Ok(HarnessKind::ThirdParty(Box::new(CodexHarness))),
             Harness::OpenCode => Ok(HarnessKind::Unsupported(Harness::OpenCode)),
             Harness::Gemini => Ok(HarnessKind::ThirdParty(Box::new(GeminiHarness))),
-            Harness::Oz | Harness::Pi | Harness::Unknown => {
+            Harness::Oz | Harness::Pi | Harness::Antigravity | Harness::Unknown => {
                 Err(AgentDriverError::InvalidRuntimeState)
             }
         },
@@ -554,7 +580,7 @@ pub(crate) fn apply_transport_fallback(
 
 fn acp_harness_kind(harness: Harness) -> Result<HarnessKind, AgentDriverError> {
     match harness {
-        Harness::Claude | Harness::Codex | Harness::Gemini | Harness::Pi => {
+        Harness::Claude | Harness::Codex | Harness::Gemini | Harness::Pi | Harness::Antigravity => {
             Ok(HarnessKind::ThirdParty(Box::new(AcpHarness::new(harness)?)))
         }
         Harness::Oz | Harness::OpenCode | Harness::Unknown => {
@@ -574,7 +600,7 @@ fn install_docs_url(harness: Harness) -> Option<&'static str> {
         Harness::Codex => Some("https://developers.openai.com/codex/cli"),
         Harness::Gemini => Some("https://geminicli.com/"),
         Harness::Pi => Some("https://github.com/svkozak/pi-acp#install"),
-        Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+        Harness::Oz | Harness::OpenCode | Harness::Antigravity | Harness::Unknown => None,
     }
 }
 
@@ -815,7 +841,12 @@ pub(crate) fn harness_env_vars(
             return Ok((env_vars, Some(dir)));
         }
         (
-            Harness::Oz | Harness::OpenCode | Harness::Gemini | Harness::Codex | Harness::Unknown,
+            Harness::Oz
+            | Harness::OpenCode
+            | Harness::Gemini
+            | Harness::Codex
+            | Harness::Antigravity
+            | Harness::Unknown,
             _,
         ) => {}
     }
@@ -917,11 +948,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// Gracefully ask the harness to exit.
     async fn exit(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()>;
 
-    /// Sends a follow-up input shortly after [`Self::exit`], without waiting
-    /// to see whether it's needed, to retry a dropped write or dismiss a
-    /// confirmation the harness may have opened (e.g. Claude Code's
-    /// background-task exit confirmation). No-op by default; override for
-    /// harnesses with a known follow-up worth sending blind.
+    fn graceful_exit_strategy(&self) -> exit_escalation::GracefulExitStrategy {
+        exit_escalation::GracefulExitStrategy::FollowupThenForceKill
+    }
+
+    /// Sends fallback input if the command has not completed after [`Self::exit`].
     async fn exit_followup(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         Ok(())
     }
@@ -936,6 +967,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// settling, so the driver must not schedule its exit on it.
     fn is_settling_turn(&self) -> bool {
         false
+    }
+
+    /// A terminal error detected by the runner, independent of the harness process exit code.
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        None
     }
 
     /// Clean up any harness-owned background state after the harness exits.

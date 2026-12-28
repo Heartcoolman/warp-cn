@@ -1,6 +1,7 @@
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Dismiss, DropShadow, Empty, Expanded, Flex, MainAxisSize, ParentElement,
@@ -19,8 +20,11 @@ use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIHistoryEvent,
     BlocklistAIHistoryModel,
 };
+<<<<<<< ours
 use crate::ui_components::blended_colors;
 use warp_i18n::t;
+=======
+>>>>>>> theirs
 
 pub struct AgentTodosPopupView {
     terminal_view_id: EntityId,
@@ -109,8 +113,8 @@ impl AgentTodosPopupView {
     fn styles(&self, appearance: &Appearance) -> Styles {
         let theme = appearance.theme();
         let background = theme.surface_1();
-        let main_text_color = blended_colors::text_main(theme, background);
-        let sub_text_color = blended_colors::text_sub(theme, background);
+        let main_text_color = internal_colors::text_main(theme, background);
+        let sub_text_color = internal_colors::text_sub(theme, background);
         let detail_font_size = appearance.ui_font_size();
         let ui_font_family = appearance.ui_font_family();
 

@@ -1,11 +1,13 @@
+use cloud_object_models::{CloudTemplatableMCPServer, MCPServerState};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::accessibility::ActionAccessibilityContent;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Expanded, Fill, Flex,
@@ -20,13 +22,10 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::ui_components::switch::SwitchStateHandle;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
-use crate::ai::mcp::{MCPServerState, TemplatableMCPServerManager};
-use crate::appearance::Appearance;
+use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::cloud_object::{CloudObject, CloudObjectUuidLookup as _};
 use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::ui_components::avatar::{Avatar, AvatarContent, StatusElementTypes};
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::red_notification_dot::RedNotificationDot;
 
@@ -107,7 +106,7 @@ impl StatusColor {
             StatusColor::Yellow => appearance.theme().ansi_fg_yellow(),
             StatusColor::Green => appearance.theme().ansi_fg_green(),
             StatusColor::Neutral => {
-                blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1())
+                internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1())
             }
         }
     }
@@ -406,7 +405,7 @@ impl ServerCardView {
                 font_weight: Some(Weight::Bold),
                 background: Some(appearance.theme().background().into()),
                 font_size: Some(20.),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -453,7 +452,7 @@ impl ServerCardView {
                     UiComponentStyles {
                         font_family_id: Some(appearance.ui_font_family()),
                         font_size: Some(style::TOOL_CHIP_TEXT_SIZE),
-                        font_color: Some(blended_colors::text_main(
+                        font_color: Some(internal_colors::text_main(
                             appearance.theme(),
                             internal_colors::neutral_4(appearance.theme()),
                         )),
@@ -474,7 +473,7 @@ impl ServerCardView {
         appearance: &Appearance,
     ) -> Box<dyn Element> {
         let text_color =
-            blended_colors::text_sub(appearance.theme(), appearance.theme().background());
+            internal_colors::text_sub(appearance.theme(), appearance.theme().background());
 
         if tools.is_empty() {
             return Text::new(
@@ -577,7 +576,7 @@ impl ServerCardView {
             appearance.ui_font_family(),
             appearance.ui_builder().ui_font_size(),
         )
-        .with_color(blended_colors::text_main(
+        .with_color(internal_colors::text_main(
             appearance.theme(),
             appearance.theme().surface_1(),
         ))
@@ -651,7 +650,7 @@ impl ServerCardView {
             appearance.ui_builder().ui_font_size(),
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             HighlightedHyperlink::default(),
         )
         .finish()
@@ -672,7 +671,7 @@ impl ServerCardView {
                     appearance.ui_builder().ui_font_size(),
                     appearance.ui_font_family(),
                     appearance.ui_font_family(),
-                    blended_colors::text_disabled(
+                    internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ),
@@ -691,7 +690,7 @@ impl ServerCardView {
                     appearance.ui_builder().ui_font_size(),
                     appearance.ui_font_family(),
                     appearance.ui_font_family(),
-                    blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+                    internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
                     HighlightedHyperlink::default(),
                 )
                 .finish(),
@@ -866,7 +865,7 @@ impl ServerCardView {
         if self.render_options.show_add_icon {
             let add_icon = warpui::elements::Icon::new(
                 Icon::Plus.into(),
-                blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                internal_colors::text_main(appearance.theme(), appearance.theme().background()),
             );
             actions_row = actions_row.with_child(
                 ConstrainedBox::new(add_icon.finish())

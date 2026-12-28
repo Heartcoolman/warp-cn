@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use ai::skills::{ParsedSkill, SkillProvider, SkillScope};
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 use super::convert_conversation::ConvertToExchanges;
@@ -17,7 +18,6 @@ use crate::ai::agent::{
     AIAgentInput, BaseUserQuery, InvokeSkillUserQuery, RunningCommand, UserQueryMode,
 };
 use crate::ai::blocklist::PersistedAIInputType;
-use crate::terminal::model::block::BlockId;
 
 fn attributed_query(author_uid: &str) -> api::message::UserQuery {
     api::message::UserQuery {
@@ -125,6 +125,7 @@ fn cli_subagent_query_retains_the_original_author() {
 
 fn skill() -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(PathBuf::from("/tmp/skill/SKILL.md")),
         name: "skill".into(),
         description: "Test skill".into(),

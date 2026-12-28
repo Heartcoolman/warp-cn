@@ -5,9 +5,13 @@ edition = "2024"
 publish.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "serve-wasm"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 axum.workspace = true
-axum-extra = "0.10.1"
 clap = { workspace = true, features = ["derive"] }
 tokio = { version = "1.43", features = ["full"] }
 tower.workspace = true
